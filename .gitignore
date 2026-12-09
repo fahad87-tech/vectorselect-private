@@ -1,0 +1,34 @@
+# Offline Air-Gapped Answer Keys (Enclave)
+data/answer_keys.json
+data/answer_keys.js
+data/supabase_seed.sql
+
+# Server-only FRQ Rubrics & Ingestion Keys (Never publish to GitHub Pages)
+data/frq_rubrics.json
+data/frq_rubrics_seed.sql
+data/student_roster_seed.sql
+assets/cards/frq_rubrics/
+scripts/ingest_semester1.py
+
+# Original PDFs with Scoring Guides & Keys
+input pdf/
+
+# Local database exports
+*.db
+*.exe
+
+# Environment & Secret files
+.env
+.env.local
+.env.*
+!.env.example
+
+# Python Cache & OS Temp
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+
+# Build tools & generated public output
+node_modules/
+dist_public/

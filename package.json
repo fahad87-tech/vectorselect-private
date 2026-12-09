@@ -1,0 +1,16 @@
+{
+  "name": "vectorselect-private",
+  "version": "1.0.0",
+  "description": "**The High-Precision AP Physics Assessment & Class Mastery System**",
+  "main": "supabase_config.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "javascript-obfuscator": "^5.12.0"
+  }
+}
