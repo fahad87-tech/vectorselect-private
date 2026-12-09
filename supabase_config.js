@@ -1803,13 +1803,18 @@ async function signOutStudentAccount() {
 
 async function fetchStudentPortfolio() {
   await ensureSupabaseInitialized();
-  if (!supabaseClient) return { success: false, items: [], error: "Auth client unavailable." };
+  if (!supabaseClient) return { success: false, items: [], active_assignments: [], error: "Auth client unavailable." };
   const { data } = await supabaseClient.auth.getSession();
   const token = data?.session?.access_token || "";
-  if (!token) return { success: false, items: [], error: "Not signed in." };
+  if (!token) return { success: false, items: [], active_assignments: [], error: "Not signed in." };
   const res = await callStudentAuthEdgeFunction({ action: "my_portfolio" }, token);
-  if (res.error) return { success: false, items: [], error: res.error };
-  return { success: true, student: res.student, items: Array.isArray(res.items) ? res.items : [] };
+  if (res.error) return { success: false, items: [], active_assignments: [], error: res.error };
+  return {
+    success: true,
+    student: res.student,
+    items: Array.isArray(res.items) ? res.items : [],
+    active_assignments: Array.isArray(res.active_assignments) ? res.active_assignments : []
+  };
 }
 
 // Teacher Roster CRUD (server-verified via student-auth Edge Function)

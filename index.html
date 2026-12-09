@@ -615,6 +615,20 @@
           <button type="button" id="student-hub-tab-portfolio" onclick="setStudentHubTab('portfolio')" class="flex-1 py-2.5 rounded-xl text-slate-300 hover:text-white transition">📚 My Past Work</button>
         </div>
 
+        <!-- Class-Filtered Active Assignments Card (for signed-in students) -->
+        <div id="student-active-assignments-card" class="hidden max-w-2xl mx-auto quantum-card rounded-3xl p-5 sm:p-6 shadow-2xl space-y-3.5 text-left">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800/90">
+            <div>
+              <h3 class="text-base sm:text-lg font-black text-white">📋 Active Assignments</h3>
+              <p class="text-xs text-slate-400">Assigned to your class — click Start to jump right in.</p>
+            </div>
+            <button type="button" onclick="loadStudentPortfolioPanel(true)" class="px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-bold text-cyan-200 transition">🔄 Refresh</button>
+          </div>
+          <div id="student-active-assignments-list" class="space-y-2.5">
+            <div class="py-4 text-center text-xs text-slate-400">Loading active assignments...</div>
+          </div>
+        </div>
+
         <!-- Hub Tab 1: Join Assessment Card -->
         <div id="student-hub-join-panel" class="max-w-lg mx-auto quantum-card rounded-3xl p-8 md:p-10 shadow-2xl relative overflow-hidden space-y-6 text-center">
           <div id="student-open-signin-banner" class="hidden flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-slate-950/75 border border-cyan-500/30 text-left">
@@ -10671,6 +10685,7 @@
     let verifiedStudentProfile = null;
     let portalRequiresStudentLogin = true;
     let studentPortfolioItems = [];
+    let studentActiveAssignments = [];
     let studentPortfolioLoaded = false;
 
     function isStudentAuthEnforced() {
@@ -10703,6 +10718,8 @@
       const hub = document.getElementById("student-signed-in-hub");
       const vBar = document.getElementById("student-verified-bar");
       const hubTabs = document.getElementById("student-hub-tabs");
+      const activeCard = document.getElementById("student-active-assignments-card");
+      const pPanel = document.getElementById("student-hub-portfolio-panel");
       const openBanner = document.getElementById("student-open-signin-banner");
       const cancelBtn = document.getElementById("btn-cancel-optional-signin");
       const nameInp = document.getElementById("join-student-name");
@@ -10713,6 +10730,8 @@
         if (vBar) vBar.classList.remove("hidden");
         if (hubTabs) hubTabs.classList.remove("hidden");
         if (openBanner) openBanner.classList.add("hidden");
+        const onJoinTab = !pPanel || pPanel.classList.contains("hidden");
+        if (activeCard) activeCard.classList.toggle("hidden", !onJoinTab);
         const vName = document.getElementById("student-verified-name");
         const vCls = document.getElementById("student-verified-class");
         const vEmail = document.getElementById("student-verified-email");
@@ -10724,9 +10743,13 @@
           nameInp.readOnly = true;
           nameInp.classList.add("opacity-85", "cursor-not-allowed", "border-emerald-500/40");
         }
+        if (!studentPortfolioLoaded) {
+          loadStudentPortfolioPanel(false);
+        }
       } else {
         if (vBar) vBar.classList.add("hidden");
         if (hubTabs) hubTabs.classList.add("hidden");
+        if (activeCard) activeCard.classList.add("hidden");
         if (openBanner) openBanner.classList.toggle("hidden", !(!portalRequiresStudentLogin && isSignedIn));
         if (nameInp) {
           nameInp.readOnly = false;
@@ -10910,12 +10933,76 @@
       verifiedStudentProfile = null;
       window.VECTORSELECT_STUDENT_EMAIL = "";
       studentPortfolioItems = [];
+      studentActiveAssignments = [];
       studentPortfolioLoaded = false;
+      const activeCard = document.getElementById("student-active-assignments-card");
+      if (activeCard) activeCard.classList.add("hidden");
       clearActiveStudentSession();
       showStudentAuthGateUI(false);
       showToast("Signed Out", "You have signed out cleanly.", "copper", 2500);
     }
     window.handleStudentSignOut = handleStudentSignOut;
+
+    function launchAssignedJoinCode(code) {
+      const clean = String(code || "").trim().toUpperCase();
+      if (!clean) return;
+      const inp = document.getElementById("join-code-input");
+      if (inp) inp.value = clean;
+      handleStudentJoin({ preventDefault() {} });
+    }
+    window.launchAssignedJoinCode = launchAssignedJoinCode;
+
+    function renderStudentActiveAssignments() {
+      const listEl = document.getElementById("student-active-assignments-list");
+      if (!listEl) return;
+      if (!studentActiveAssignments.length) {
+        listEl.innerHTML = '<div class="py-4 text-center text-xs text-slate-400">No open assignments right now — you can still enter a join code below.</div>';
+        return;
+      }
+      listEl.innerHTML = studentActiveAssignments.map((a) => {
+        const isFrq = a.assessment_format === "frq";
+        const isPractice = String(a.show_answer_timing || "").startsWith("practice_");
+        const fmtBadge = isFrq
+          ? '<span class="px-2 py-0.5 rounded-md bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 text-[10px] font-black uppercase">FRQ</span>'
+          : '<span class="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-black uppercase">MCQ</span>';
+        const practiceBadge = isPractice
+          ? '<span class="px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[10px] font-bold">🧪 Practice</span>'
+          : "";
+        const dueLabel = a.expires_at
+          ? `Due ${new Date(a.expires_at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
+          : (a.quiz_mode === "teacher_led" ? "Live Session" : "Always Open");
+        const timeText = a.time_limit_minutes > 0 ? `${a.time_limit_minutes} mins` : "Untimed";
+        const metaLine = [a.subject, a.unit, timeText, dueLabel].filter(Boolean).map(escapeHtml).join(" • ");
+        const safeCode = escapeHtml(a.join_code || "");
+        let rightAction = "";
+        if (a.status === "completed") {
+          rightAction = `
+            <span class="px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold whitespace-nowrap">✓ Completed</span>
+            <button type="button" onclick="setStudentHubTab('portfolio')" class="pressable px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-cyan-200 text-xs font-bold whitespace-nowrap transition">Review &rarr;</button>
+          `;
+        } else if (a.status === "in_progress") {
+          rightAction = `<button type="button" onclick="launchAssignedJoinCode('${safeCode}')" class="pressable px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black whitespace-nowrap shadow-md transition">Resume &rarr;</button>`;
+        } else {
+          rightAction = `<button type="button" onclick="launchAssignedJoinCode('${safeCode}')" class="pressable px-3.5 py-2 rounded-xl btn-aurora text-slate-950 text-xs font-black whitespace-nowrap shadow-md transition">Start &rarr;</button>`;
+        }
+        return `
+          <div class="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800 hover:border-cyan-500/40 flex flex-wrap items-center justify-between gap-3 transition">
+            <div class="min-w-0 space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                ${fmtBadge}
+                ${practiceBadge}
+                <span class="font-bold text-white text-sm sm:text-base">${escapeHtml(a.assessment_title || "")}</span>
+                <span class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 font-mono text-[10px] text-amber-300 font-bold">${safeCode}</span>
+              </div>
+              <div class="text-[11px] text-slate-400">${metaLine}</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              ${rightAction}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
 
     function setStudentHubTab(tab) {
       const isPortfolio = tab === "portfolio";
@@ -10923,8 +11010,10 @@
       const pTab = document.getElementById("student-hub-tab-portfolio");
       const jPanel = document.getElementById("student-hub-join-panel");
       const pPanel = document.getElementById("student-hub-portfolio-panel");
+      const activeCard = document.getElementById("student-active-assignments-card");
       if (jPanel) jPanel.classList.toggle("hidden", isPortfolio);
       if (pPanel) pPanel.classList.toggle("hidden", !isPortfolio);
+      if (activeCard) activeCard.classList.toggle("hidden", isPortfolio || !verifiedStudentProfile);
       if (jTab) jTab.className = !isPortfolio ? "flex-1 py-2.5 rounded-xl bg-cyan-500 text-slate-950 font-black transition" : "flex-1 py-2.5 rounded-xl text-slate-300 hover:text-white transition";
       if (pTab) pTab.className = isPortfolio ? "flex-1 py-2.5 rounded-xl bg-cyan-500 text-slate-950 font-black transition" : "flex-1 py-2.5 rounded-xl text-slate-300 hover:text-white transition";
       if (isPortfolio && !studentPortfolioLoaded) {
@@ -10935,16 +11024,21 @@
 
     async function loadStudentPortfolioPanel(force = false) {
       const listEl = document.getElementById("student-portfolio-list");
-      if (!listEl) return;
+      const activeListEl = document.getElementById("student-active-assignments-list");
+      if (!listEl && !activeListEl) return;
       if (studentPortfolioLoaded && !force) return;
-      listEl.innerHTML = '<div class="py-10 text-center text-sm text-slate-400">Loading your past MCQs &amp; FRQs...</div>';
+      if (listEl) listEl.innerHTML = '<div class="py-10 text-center text-sm text-slate-400">Loading your past MCQs &amp; FRQs...</div>';
+      if (activeListEl) activeListEl.innerHTML = '<div class="py-4 text-center text-xs text-slate-400">Loading active assignments...</div>';
       const res = await fetchStudentPortfolio();
       if (!res || !res.success) {
-        listEl.innerHTML = `<div class="py-8 text-center text-sm text-rose-300">Could not load your past work: ${escapeHtml(res?.error || "Try refreshing.")}</div>`;
+        if (listEl) listEl.innerHTML = `<div class="py-8 text-center text-sm text-rose-300">Could not load your past work: ${escapeHtml(res?.error || "Try refreshing.")}</div>`;
+        if (activeListEl) activeListEl.innerHTML = `<div class="py-4 text-center text-xs text-rose-300">Could not load active assignments right now.</div>`;
         return;
       }
       studentPortfolioLoaded = true;
       studentPortfolioItems = res.items || [];
+      studentActiveAssignments = res.active_assignments || [];
+      renderStudentActiveAssignments();
       if (!studentPortfolioItems.length) {
         listEl.innerHTML = '<div class="py-10 text-center text-sm text-slate-400">No completed assessments yet. Once you complete an MCQ or FRQ, it will appear here automatically!</div>';
         return;

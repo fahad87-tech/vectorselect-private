@@ -490,6 +490,57 @@ Deno.serve(async (req: Request) => {
         String(b.submitted_at || "").localeCompare(String(a.submitted_at || ""))
       );
 
+      const classifyAssignmentCourse = (a: Record<string, unknown>) => {
+        const s = `${a?.subject || ""} ${a?.assessment_id || ""} ${a?.assessment_title || ""}`;
+        if (/\bAPPC\b|Physics\s*C|Mechanics|appc_/i.test(s)) return "APPC";
+        if (/\bAPP1\b|Physics\s*1|app1_/i.test(s)) return "APP1";
+        return "OTHER";
+      };
+
+      const { data: openRows } = await admin
+        .from("active_assignments")
+        .select("join_code, assessment_id, assessment_title, subject, unit, assessment_format, quiz_mode, time_limit_minutes, show_answer_timing, is_active, is_started, expires_at, created_at")
+        .eq("is_active", true)
+        .order("created_at", { ascending: false })
+        .limit(80);
+
+      const cls = String(rosterRow.class_name || "");
+      const wantsApp1 = /1|app1|both/i.test(cls);
+      const wantsAppc = /\bc\b|appc|mech|both/i.test(cls);
+      const nowMs = Date.now();
+      const activeAssignments = (openRows || [])
+        .filter((a) => {
+          if (a.expires_at) {
+            const expMs = Date.parse(String(a.expires_at));
+            if (Number.isFinite(expMs) && expMs <= nowMs) return false;
+          }
+          const course = classifyAssignmentCourse(a);
+          if (wantsApp1 && wantsAppc) return true;
+          if (wantsApp1) return course === "APP1";
+          if (wantsAppc) return course === "APPC";
+          return true;
+        })
+        .map((a) => {
+          const c = String(a.join_code || "").toUpperCase();
+          const prev = itemsByCode.get(c);
+          const isFrq = Boolean(a.assessment_format === "frq" || /frq/i.test(String(a.assessment_id || "")));
+          const status = prev ? (prev.in_progress_parts_only ? "in_progress" : "completed") : "not_started";
+          return {
+            join_code: c,
+            assessment_id: a.assessment_id || "",
+            assessment_title: a.assessment_title || `Assessment ${c}`,
+            subject: a.subject || "",
+            unit: a.unit || "",
+            assessment_format: isFrq ? "frq" : "mcq",
+            quiz_mode: a.quiz_mode || "student_led",
+            time_limit_minutes: Number(a.time_limit_minutes || 0),
+            show_answer_timing: a.show_answer_timing || "",
+            expires_at: a.expires_at || null,
+            created_at: a.created_at || null,
+            status,
+          };
+        });
+
       return jsonResp({
         student: {
           email: rosterRow.email,
@@ -497,6 +548,7 @@ Deno.serve(async (req: Request) => {
           class_name: rosterRow.class_name,
         },
         items,
+        active_assignments: activeAssignments,
       }, 200);
     }
 
