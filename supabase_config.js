@@ -765,58 +765,85 @@ async function verifyJoinCode(join_code) {
 
 const _cachedAnswerKeys = {};
 
-async function fetchAnswerKeysForQuiz(assessment_id) {
+async function fetchAnswerKeysForQuiz(assessment_id, opts = {}) {
   const id = String(assessment_id || "").trim();
   if (!id) return null;
-  if (_cachedAnswerKeys[id]) return _cachedAnswerKeys[id];
+  const joinCode = opts && opts.joinCode ? normalizeCode(opts.joinCode) : "";
+  const cacheKey = joinCode ? `${id}::${joinCode}` : id;
+  if (_cachedAnswerKeys[cacheKey]) return _cachedAnswerKeys[cacheKey];
 
   if (window.OFFLINE_ANSWER_KEYS) {
     if (window.OFFLINE_ANSWER_KEYS[id]) {
-      _cachedAnswerKeys[id] = window.OFFLINE_ANSWER_KEYS[id].keys || [];
-      return _cachedAnswerKeys[id];
+      _cachedAnswerKeys[cacheKey] = window.OFFLINE_ANSWER_KEYS[id].keys || [];
+      return _cachedAnswerKeys[cacheKey];
     }
     if (window.OFFLINE_ANSWER_KEYS[id.toLowerCase()]) {
-      _cachedAnswerKeys[id] = window.OFFLINE_ANSWER_KEYS[id.toLowerCase()].keys || [];
-      return _cachedAnswerKeys[id];
+      _cachedAnswerKeys[cacheKey] = window.OFFLINE_ANSWER_KEYS[id.toLowerCase()].keys || [];
+      return _cachedAnswerKeys[cacheKey];
     }
   }
 
   await ensureSupabaseInitialized();
-  if (!supabaseClient) {
-    const restRes = await supabaseRestFetch(`answer_keys?select=keys&assessment_id=eq.${encodeURIComponent(id)}&limit=1`);
-    let restRows = Array.isArray(restRes.data) ? restRes.data : [];
-    if (!restRows.length && id !== id.toLowerCase()) {
-      const lowerRes = await supabaseRestFetch(`answer_keys?select=keys&assessment_id=eq.${encodeURIComponent(id.toLowerCase())}&limit=1`);
-      if (Array.isArray(lowerRes.data)) restRows = lowerRes.data;
+  if (isTeacherPortalContext()) {
+    const { token } = await getTeacherAuthPayload();
+    if (!token) return null;
+    const res = await callStudentAuthEdgeFunction({
+      action: "teacher_get_answer_keys",
+      assessment_id: id
+    }, token);
+    if (res && res.success === true && Array.isArray(res.keys)) {
+      _cachedAnswerKeys[cacheKey] = res.keys;
+      return res.keys;
     }
-    const keys = restRows[0] && Array.isArray(restRows[0].keys) ? restRows[0].keys : null;
-    if (keys) _cachedAnswerKeys[id] = keys;
-    return keys;
-  }
-
-  let { data, error } = await supabaseClient
-    .from("answer_keys")
-    .select("keys")
-    .eq("assessment_id", id)
-    .maybeSingle();
-
-  if (!data && id !== id.toLowerCase()) {
-    const res = await supabaseClient
-      .from("answer_keys")
-      .select("keys")
-      .eq("assessment_id", id.toLowerCase())
-      .maybeSingle();
-    data = res.data;
-  }
-
-  if (error && !data) {
-    console.warn("Supabase answer-key lookup failed:", error);
     return null;
   }
 
-  const result = data && Array.isArray(data.keys) ? data.keys : null;
-  if (result) _cachedAnswerKeys[id] = result;
-  return result;
+  if (joinCode && opts && opts.mode === "portfolio") {
+    let token = "";
+    if (supabaseClient) {
+      try {
+        const { data } = await supabaseClient.auth.getSession();
+        token = data?.session?.access_token || "";
+      } catch (_) {}
+    }
+    if (!token) return null;
+    const res = await callStudentAuthEdgeFunction({
+      action: "student_review_keys",
+      join_code: joinCode
+    }, token);
+    if (res && res.success === true && Array.isArray(res.keys)) {
+      _cachedAnswerKeys[cacheKey] = res.keys;
+      return res.keys;
+    }
+    return null;
+  }
+
+  // Zero bulk key exposure during active student exams
+  return null;
+}
+
+async function checkSingleMcqViaServer({ joinCode, questionId, questionNumber, questionIndex, selectedAnswer }) {
+  const code = normalizeCode(joinCode);
+  if (!code) return { success: false, error: "Join code required." };
+  return await callStudentAuthEdgeFunction({
+    action: "check_mcq_question",
+    join_code: code,
+    question_id: questionId || "",
+    question_number: questionNumber,
+    question_index: questionIndex,
+    selected_answer: selectedAnswer || ""
+  });
+}
+
+async function gradeMcqSubmissionViaServer({ joinCode, answers, questionIds }) {
+  const code = normalizeCode(joinCode);
+  if (!code) return { success: false, error: "Join code required." };
+  return await callStudentAuthEdgeFunction({
+    action: "grade_mcq_submission",
+    join_code: code,
+    answers: answers || {},
+    question_ids: Array.isArray(questionIds) ? questionIds : []
+  });
 }
 
 async function submitStudentExam(submissionData) {
@@ -1896,6 +1923,8 @@ window.upsertStudentRosterMember = upsertStudentRosterMember;
 window.toggleStudentRosterActive = toggleStudentRosterActive;
 window.deleteStudentRosterMember = deleteStudentRosterMember;
 window.getVerifiedTeacherSession = getVerifiedTeacherSession;
+window.checkSingleMcqViaServer = checkSingleMcqViaServer;
+window.gradeMcqSubmissionViaServer = gradeMcqSubmissionViaServer;
 
 try {
   const assignments = localAssignments().map(normalizeAssignment);

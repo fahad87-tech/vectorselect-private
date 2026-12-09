@@ -32,6 +32,62 @@ function jsonResp(payload: Record<string, unknown>, status = 200) {
   });
 }
 
+function normalizeMcqAnswer(raw: unknown): string {
+  return String(raw || "")
+    .split(",")
+    .map((s) => s.trim().toUpperCase())
+    .filter(Boolean)
+    .sort()
+    .join(",");
+}
+
+async function fetchAnswerKeyList(
+  admin: ReturnType<typeof createClient>,
+  assessmentId: string
+): Promise<Array<Record<string, unknown>>> {
+  const id = String(assessmentId || "").trim();
+  if (!id) return [];
+  let { data } = await admin
+    .from("answer_keys")
+    .select("keys")
+    .eq("assessment_id", id)
+    .maybeSingle();
+  if (!data && id !== id.toLowerCase()) {
+    const res = await admin
+      .from("answer_keys")
+      .select("keys")
+      .eq("assessment_id", id.toLowerCase())
+      .maybeSingle();
+    data = res.data;
+  }
+  return data && Array.isArray(data.keys) ? (data.keys as Array<Record<string, unknown>>) : [];
+}
+
+function buildStudentNameVariants(rosterRow: { english_name?: string | null; aliases?: unknown[] | null }): Set<string> {
+  const nameVariants = new Set<string>();
+  const addName = (n: unknown) => {
+    const clean = String(n || "").trim().toLowerCase();
+    if (clean) nameVariants.add(clean);
+  };
+  addName(rosterRow.english_name);
+  if (Array.isArray(rosterRow.aliases)) {
+    rosterRow.aliases.forEach(addName);
+  }
+  const firstWord = String(rosterRow.english_name || "").trim().split(/\s+/)[0];
+  if (firstWord && firstWord.length >= 3) addName(firstWord);
+  return nameVariants;
+}
+
+function rowMatchesRosterStudent(
+  row: { student_email?: string | null; student_name?: string | null },
+  callerEmail: string,
+  nameVariants: Set<string>
+): boolean {
+  if (row.student_email && normalizeEmail(row.student_email) === callerEmail) return true;
+  const n = String(row.student_name || "").trim().toLowerCase();
+  return Boolean(n && nameVariants.has(n));
+}
+
 async function findAuthUserByEmail(
   admin: ReturnType<typeof createClient>,
   email: string
@@ -325,7 +381,134 @@ Deno.serve(async (req: Request) => {
         }
       }
 
+      if (action === "teacher_get_answer_keys") {
+        const assessmentId = String(body.assessment_id || "").trim();
+        if (!assessmentId) {
+          return jsonResp({ success: false, error: "assessment_id is required." }, 400);
+        }
+        const keys = await fetchAnswerKeyList(admin, assessmentId);
+        return jsonResp({ success: true, keys }, 200);
+      }
+
       return jsonResp({ success: false, error: `Unknown teacher action: ${action}` }, 400);
+    }
+
+    // 3b. Server-side single-question MCQ check (supports both signed-in and open-code students, strictly gated by assignment reveal rules)
+    if (action === "check_mcq_question") {
+      const joinCode = String(body.join_code || "").trim().toUpperCase();
+      if (!joinCode) {
+        return jsonResp({ success: false, error: "join_code is required." }, 400);
+      }
+      const { data: asgn, error: asgnErr } = await admin
+        .from("active_assignments")
+        .select("assessment_id, quiz_mode, show_answer_timing, game_mode, answer_revealed, current_question_index, revealed_answer, is_active")
+        .eq("join_code", joinCode)
+        .maybeSingle();
+      if (asgnErr || !asgn) {
+        return jsonResp({ success: false, error: "Assignment not found." }, 404);
+      }
+
+      const questionId = String(body.question_id || "").trim();
+      const questionNumber = body.question_number !== undefined && body.question_number !== null
+        ? Number(body.question_number)
+        : NaN;
+      const questionIndex = body.question_index !== undefined && body.question_index !== null
+        ? Number(body.question_index)
+        : NaN;
+
+      if (asgn.quiz_mode === "teacher_led") {
+        const idxMatches = !Number.isFinite(questionIndex)
+          || Number(questionIndex) === Number(asgn.current_question_index)
+          || Boolean(asgn.revealed_answer);
+        if (asgn.answer_revealed !== true || !idxMatches) {
+          return jsonResp({ success: false, error: "Answer has not been revealed by the instructor yet." }, 403);
+        }
+      } else {
+        const allowPerQ = asgn.show_answer_timing === "per_question"
+          || (Boolean(asgn.game_mode) && asgn.game_mode !== "classic");
+        const selectedRaw = String(body.selected_answer || "").trim();
+        if (!allowPerQ || !selectedRaw) {
+          return jsonResp({ success: false, error: "Per-question checking is not enabled for this assessment." }, 403);
+        }
+      }
+
+      const keys = await fetchAnswerKeyList(admin, String(asgn.assessment_id || ""));
+      let matched = questionId ? keys.find((k) => String(k.question_id || "") === questionId) : undefined;
+      if (!matched && Number.isFinite(questionNumber)) {
+        matched = keys.find((k) => Number(k.number) === questionNumber);
+      }
+      if (!matched && Number.isFinite(questionIndex) && questionIndex >= 0 && questionIndex < keys.length) {
+        matched = keys[questionIndex];
+      }
+      if (!matched) {
+        return jsonResp({ success: false, error: "Question key not found." }, 404);
+      }
+
+      const normSel = normalizeMcqAnswer(body.selected_answer);
+      const normKey = normalizeMcqAnswer(matched.correct_answer);
+      const isCorrect = Boolean(normSel && normKey && normSel === normKey);
+      return jsonResp({
+        success: true,
+        question_id: matched.question_id || questionId,
+        number: matched.number || (Number.isFinite(questionNumber) ? questionNumber : undefined),
+        correct_answer: matched.correct_answer || "",
+        explanation: matched.explanation || "",
+        is_correct: isCorrect,
+      }, 200);
+    }
+
+    // 3c. Server-side final MCQ grading
+    if (action === "grade_mcq_submission") {
+      const joinCode = String(body.join_code || "").trim().toUpperCase();
+      if (!joinCode) {
+        return jsonResp({ success: false, error: "join_code is required." }, 400);
+      }
+      const { data: asgn, error: asgnErr } = await admin
+        .from("active_assignments")
+        .select("assessment_id, quiz_mode, allow_student_review, show_answer_timing")
+        .eq("join_code", joinCode)
+        .maybeSingle();
+      if (asgnErr || !asgn) {
+        return jsonResp({ success: false, error: "Assignment not found." }, 404);
+      }
+
+      const keys = await fetchAnswerKeyList(admin, String(asgn.assessment_id || ""));
+      const keyById: Record<string, Record<string, unknown>> = {};
+      const keyByNum: Record<number, Record<string, unknown>> = {};
+      for (const k of keys) {
+        if (k.question_id) keyById[String(k.question_id)] = k;
+        if (k.number !== undefined && k.number !== null) keyByNum[Number(k.number)] = k;
+      }
+
+      const ansMap = (body.answers && typeof body.answers === "object")
+        ? (body.answers as Record<string, unknown>)
+        : {};
+      const qIds = Array.isArray(body.question_ids) ? body.question_ids.map((x) => String(x || "")) : [];
+      const total = qIds.length > 0 ? qIds.length : keys.length;
+
+      let score = 0;
+      for (let idx = 0; idx < total; idx++) {
+        const qid = qIds[idx] || "";
+        const chosen = ansMap[idx] ?? ansMap[String(idx)] ?? (qid ? ansMap[qid] : "");
+        const matched = (qid && keyById[qid]) || keyByNum[idx + 1] || keys[idx];
+        if (!matched) continue;
+        const normSel = normalizeMcqAnswer(chosen);
+        const normKey = normalizeMcqAnswer(matched.correct_answer);
+        if (normSel && normKey && normSel === normKey) {
+          score++;
+        }
+      }
+
+      const percentage = total > 0 ? Number(((score / total) * 100).toFixed(1)) : 0;
+      const allowReview = Boolean(asgn.quiz_mode === "student_led" || asgn.allow_student_review === true);
+      return jsonResp({
+        success: true,
+        score,
+        total_questions: total,
+        percentage,
+        allow_review: allowReview,
+        keys: allowReview ? keys : [],
+      }, 200);
     }
 
     // All remaining student actions require a valid Supabase Auth JWT
@@ -369,23 +552,9 @@ Deno.serve(async (req: Request) => {
 
     // 4. Fetch this student's personal "My Past Work" portfolio (MCQs + FRQs)
     if (action === "my_portfolio") {
-      const nameVariants = new Set<string>();
-      const addName = (n: unknown) => {
-        const clean = String(n || "").trim().toLowerCase();
-        if (clean) nameVariants.add(clean);
-      };
-      addName(rosterRow.english_name);
-      if (Array.isArray(rosterRow.aliases)) {
-        rosterRow.aliases.forEach(addName);
-      }
-      const firstWord = String(rosterRow.english_name || "").trim().split(/\s+/)[0];
-      if (firstWord && firstWord.length >= 3) addName(firstWord);
-
-      const matchesStudent = (row: { student_email?: string | null; student_name?: string | null }) => {
-        if (row.student_email && normalizeEmail(row.student_email) === callerEmail) return true;
-        const n = String(row.student_name || "").trim().toLowerCase();
-        return Boolean(n && nameVariants.has(n));
-      };
+      const nameVariants = buildStudentNameVariants(rosterRow);
+      const matchesStudent = (row: { student_email?: string | null; student_name?: string | null }) =>
+        rowMatchesRosterStudent(row, callerEmail, nameVariants);
 
       const [subRes, frqRes] = await Promise.all([
         admin
@@ -550,6 +719,40 @@ Deno.serve(async (req: Request) => {
         items,
         active_assignments: activeAssignments,
       }, 200);
+    }
+
+    // 5. Verified post-submission MCQ key & rationale lookup for "My Past Work" / Review
+    if (action === "student_review_keys") {
+      const joinCode = String(body.join_code || "").trim().toUpperCase();
+      if (!joinCode) {
+        return jsonResp({ success: false, error: "join_code is required." }, 400);
+      }
+      const { data: asgn, error: asgnErr } = await admin
+        .from("active_assignments")
+        .select("assessment_id, quiz_mode, allow_student_review")
+        .eq("join_code", joinCode)
+        .maybeSingle();
+      if (asgnErr || !asgn) {
+        return jsonResp({ success: false, error: "Assignment not found." }, 404);
+      }
+      const allowReview = Boolean(asgn.quiz_mode === "student_led" || asgn.allow_student_review === true);
+      if (!allowReview) {
+        return jsonResp({ success: false, error: "Answer review is locked for this assessment." }, 403);
+      }
+      const nameVariants = buildStudentNameVariants(rosterRow);
+      const { data: subRows } = await admin
+        .from("exam_submissions")
+        .select("id, student_email, student_name")
+        .eq("join_code", joinCode)
+        .limit(300);
+      const hasSubmission = (subRows || []).some((row) =>
+        rowMatchesRosterStudent(row, callerEmail, nameVariants)
+      );
+      if (!hasSubmission) {
+        return jsonResp({ success: false, error: "Complete and submit the assessment first to view answer keys." }, 403);
+      }
+      const keys = await fetchAnswerKeyList(admin, String(asgn.assessment_id || ""));
+      return jsonResp({ success: true, keys }, 200);
     }
 
     return jsonResp({ error: `Unknown action: ${action}` }, 400);

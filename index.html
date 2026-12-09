@@ -2400,24 +2400,6 @@
       gamifiedGameMode = (currentAssignment && currentAssignment.game_mode) || saved.gamifiedGameMode || "classic";
 
       hydrateQuizKeys(currentQuiz);
-      if (!currentQuiz.questions.some(q => q.correct_answer) && typeof fetchAnswerKeysForQuiz === 'function' && currentAssignment) {
-        fetchAnswerKeysForQuiz(currentAssignment.assessment_id).then(keys => {
-          if (keys && keys.length > 0 && currentQuiz) {
-            const keyMap = {};
-            keys.forEach(k => {
-              if (k.question_id) keyMap[k.question_id] = k;
-              if (k.number) keyMap[k.number] = k;
-            });
-            currentQuiz.questions.forEach((q, idx) => {
-              const k = keyMap[q.question_id] || keyMap[q.number] || keyMap[idx + 1];
-              if (k) {
-                q.correct_answer = k.correct_answer;
-                q.explanation = k.explanation;
-              }
-            });
-          }
-        }).catch(() => {});
-      }
 
       document.getElementById("active-student-display").textContent = activeStudent;
       document.getElementById("nav-subtitle").textContent = `${currentAssignment.subject} • ${currentAssignment.assessment_title}`;
@@ -3661,31 +3643,9 @@
         currentQuestionIdx = 0;
       }
 
-      // Preload official keys from Supabase/offline store in the background
-      if (currentQuiz && currentAssignment && !currentQuiz.questions.some(q => q.correct_answer)) {
+      // Hydrate offline local keys if running in local test mode (zero bulk keys fetched during active cloud exams)
+      if (currentQuiz && !currentQuiz.questions.some(q => q.correct_answer)) {
         hydrateQuizKeys(currentQuiz);
-        if (typeof fetchAnswerKeysForQuiz === 'function') {
-          fetchAnswerKeysForQuiz(currentAssignment.assessment_id).then(keys => {
-            if (keys && keys.length > 0 && currentQuiz) {
-              const keyMap = {};
-              keys.forEach(k => {
-                if (k.question_id) keyMap[k.question_id] = k;
-                if (k.number) keyMap[k.number] = k;
-              });
-              currentQuiz.questions.forEach((q, idx) => {
-                const k = keyMap[q.question_id] || keyMap[q.number] || keyMap[idx + 1];
-                if (k) {
-                  q.correct_answer = k.correct_answer;
-                  q.explanation = k.explanation;
-                }
-              });
-              if (isCurrentQuestionEvaluationRevealed()) {
-                renderCurrentQuestion();
-                showDiscussionFeedback();
-              }
-            }
-          }).catch(() => {});
-        }
       }
 
       document.getElementById("active-student-display").textContent = activeStudent;
@@ -4209,6 +4169,26 @@
 
       if (!correctAnswer) {
         return;
+      }
+
+      // In teacher-led mode, fetch single-question rationale on demand once instructor reveals the answer
+      if (quizMode === "teacher_led" && answerRevealed && q && !q.explanation && !q._rationaleFetched && !(currentAssignment && currentAssignment.revealed_explanation)) {
+        q._rationaleFetched = true;
+        if (typeof checkSingleMcqViaServer === "function" && currentAssignment && currentAssignment.join_code) {
+          checkSingleMcqViaServer({
+            joinCode: currentAssignment.join_code,
+            questionId: q.question_id || "",
+            questionNumber: q.number || (realIdx + 1),
+            questionIndex: realIdx,
+            selectedAnswer: studentAnswers[realIdx] || ""
+          }).then(chk => {
+            if (chk && chk.success) {
+              if (!q.correct_answer && chk.correct_answer) q.correct_answer = chk.correct_answer;
+              if (chk.explanation) q.explanation = chk.explanation;
+              showDiscussionFeedback();
+            }
+          }).catch(() => {});
+        }
       }
 
       const explanation = getQuestionExplanation(realIdx);
@@ -5000,7 +4980,7 @@
         && Boolean(currentAssignment && currentAssignment.show_answer_timing === "per_question");
     }
 
-    function selectChoice(letter) {
+    async function selectChoice(letter) {
       if (discussionActive) return;
       if (isExamLocked || isExamSubmitted) return;
       const realIdx = questionOrder[currentQuestionIdx];
@@ -5051,6 +5031,20 @@
         gamifiedScoredQuestions.add(realIdx);
         studentLockedAnswers[realIdx] = { manual: true, locked_at: new Date().toISOString() };
         syncStudentLiveAnswer(true);
+
+        if (!getQuestionCorrectAnswer(realIdx) && typeof checkSingleMcqViaServer === "function" && currentAssignment && currentAssignment.join_code) {
+          const chk = await checkSingleMcqViaServer({
+            joinCode: currentAssignment.join_code,
+            questionId: q ? (q.question_id || "") : "",
+            questionNumber: q ? (q.number || (realIdx + 1)) : (realIdx + 1),
+            questionIndex: realIdx,
+            selectedAnswer: studentAnswers[realIdx] || ""
+          }).catch(() => null);
+          if (chk && chk.success && chk.correct_answer && q) {
+            q.correct_answer = chk.correct_answer;
+            q.explanation = chk.explanation || q.explanation || "";
+          }
+        }
 
         const correct = getQuestionCorrectAnswer(realIdx) || (q && q.correct_answer);
         const isRight = isAnswerCorrect(studentAnswers[realIdx], correct);
@@ -5148,7 +5142,7 @@
       }
     }
 
-    function lockCurrentAnswer() {
+    async function lockCurrentAnswer() {
       const realIdx = questionOrder[currentQuestionIdx];
       const q = currentQuiz && currentQuiz.questions && currentQuiz.questions[realIdx];
       const isMulti = isQuestionMultiSelect(q, realIdx);
@@ -5166,6 +5160,20 @@
       studentLockedAnswers[realIdx] = { manual: true, locked_at: new Date().toISOString() };
       syncStudentLiveAnswer(true);
       saveStudentProgress();
+
+      if ((isStudentPacedInstantFeedback() || isGamifiedSession) && !getQuestionCorrectAnswer(realIdx) && typeof checkSingleMcqViaServer === "function" && currentAssignment && currentAssignment.join_code) {
+        const chk = await checkSingleMcqViaServer({
+          joinCode: currentAssignment.join_code,
+          questionId: q ? (q.question_id || "") : "",
+          questionNumber: q ? (q.number || (realIdx + 1)) : (realIdx + 1),
+          questionIndex: realIdx,
+          selectedAnswer: studentAnswers[realIdx] || ""
+        }).catch(() => null);
+        if (chk && chk.success && chk.correct_answer && q) {
+          q.correct_answer = chk.correct_answer;
+          q.explanation = chk.explanation || q.explanation || "";
+        }
+      }
       renderCurrentQuestion();
 
       // Determine remaining time
@@ -6380,37 +6388,47 @@
         return;
       }
 
-      // Hydrate answer keys if stripped for zero-key exposure
-      if (!currentQuiz.questions.some(q => q.correct_answer) && typeof fetchAnswerKeysForQuiz === 'function' && currentAssignment) {
-        try {
-          const keys = await fetchAnswerKeysForQuiz(currentAssignment.assessment_id);
-          if (keys && keys.length > 0) {
-            const keyMap = {};
-            keys.forEach(k => {
-              if (k.question_id) keyMap[k.question_id] = k;
-              if (k.number) keyMap[k.number] = k;
-            });
-            currentQuiz.questions.forEach((q, idx) => {
-              const k = keyMap[q.question_id] || keyMap[q.number] || keyMap[idx + 1];
-              if (k) {
-                q.correct_answer = k.correct_answer;
-                q.explanation = k.explanation;
-              }
-            });
-          }
-        } catch(e) {}
-      }
-
+      // Grade authoritatively on server via Edge Function (keeps answer_keys locked from client)
       let score = 0;
-      currentQuiz.questions.forEach((q, idx) => {
-        const correct = getQuestionCorrectAnswer(idx) || q.correct_answer;
-        if (studentAnswers[idx] && isAnswerCorrect(studentAnswers[idx], correct)) {
-          score++;
-        }
-      });
+      let total = currentQuiz.questions.length;
+      let percentage = "0.0";
+      const serverGrade = (typeof gradeMcqSubmissionViaServer === "function" && currentAssignment && currentAssignment.join_code)
+        ? await gradeMcqSubmissionViaServer({
+            joinCode: currentAssignment.join_code,
+            answers: studentAnswers,
+            questionIds: currentQuiz.questions.map(q => q.question_id || "")
+          }).catch(() => null)
+        : null;
 
-      const total = currentQuiz.questions.length;
-      let percentage = ((score / total) * 100).toFixed(1);
+      if (serverGrade && serverGrade.success) {
+        if (Array.isArray(serverGrade.keys) && serverGrade.keys.length > 0) {
+          const keyMap = {};
+          serverGrade.keys.forEach(k => {
+            if (k.question_id) keyMap[k.question_id] = k;
+            if (k.number) keyMap[k.number] = k;
+          });
+          currentQuiz.questions.forEach((q, idx) => {
+            const k = keyMap[q.question_id] || keyMap[q.number] || keyMap[idx + 1];
+            if (k) {
+              q.correct_answer = k.correct_answer;
+              q.explanation = k.explanation;
+            }
+          });
+        }
+        score = Number(serverGrade.score || 0);
+        total = Number(serverGrade.total_questions || currentQuiz.questions.length);
+        percentage = Number(serverGrade.percentage ?? ((score / Math.max(1, total)) * 100)).toFixed(1);
+      } else {
+        hydrateQuizKeys(currentQuiz);
+        currentQuiz.questions.forEach((q, idx) => {
+          const correct = getQuestionCorrectAnswer(idx) || q.correct_answer;
+          if (studentAnswers[idx] && isAnswerCorrect(studentAnswers[idx], correct)) {
+            score++;
+          }
+        });
+        total = currentQuiz.questions.length;
+        percentage = ((score / Math.max(1, total)) * 100).toFixed(1);
+      }
       const m = String(Math.floor(elapsedSeconds / 60)).padStart(2, '0');
       const s = String(elapsedSeconds % 60).padStart(2, '0');
       const timeStr = `${m}:${s}`;
@@ -6858,7 +6876,7 @@
       hydrateQuizKeys(currentQuiz);
       if (!currentQuiz.questions.some(q => q.correct_answer) && typeof fetchAnswerKeysForQuiz === 'function' && currentAssignment) {
         try {
-          const keys = await fetchAnswerKeysForQuiz(currentAssignment.assessment_id);
+          const keys = await fetchAnswerKeysForQuiz(currentAssignment.assessment_id, { joinCode: currentAssignment.join_code, mode: "portfolio" });
           if (keys && keys.length > 0) {
             const keyMap = {};
             keys.forEach(k => {
@@ -11140,7 +11158,7 @@
       }
       let keyMap = {};
       if (typeof fetchAnswerKeysForQuiz === "function" && item.assessment_id) {
-        const keys = await fetchAnswerKeysForQuiz(item.assessment_id).catch(() => []);
+        const keys = await fetchAnswerKeysForQuiz(item.assessment_id, { joinCode: item.join_code, mode: "portfolio" }).catch(() => []);
         (keys || []).forEach(k => {
           if (k.question_id) keyMap[k.question_id] = k;
           if (k.number) keyMap[k.number] = k;
