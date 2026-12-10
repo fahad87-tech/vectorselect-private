@@ -61,6 +61,7 @@ const OBFUSCATE_JS_FILES = [
   "data/game_arena.js",
   "data/frq_fbd_canvas.js",
   "data/frq_graph_canvas.js",
+  "data/scene_animator.js",
 ];
 
 function syncAssetsDir(srcDir, dstDir) {

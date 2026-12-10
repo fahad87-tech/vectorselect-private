@@ -408,6 +408,7 @@ function normalizeAssignment(assignment) {
     game_duration_minutes: Number(assignment.game_duration_minutes || assignment.time_limit_minutes || 5),
     questions_per_round: Number(assignment.questions_per_round || 4),
     show_answer_timing: assignment.show_answer_timing || "immediate",
+    animation_scaffolding: assignment.animation_scaffolding || "after_answer",
     student_accommodations: assignment.student_accommodations !== false,
     is_started: assignment.is_started === true,
     timer_paused: assignment.timer_paused === true || assignment.is_paused === true,
@@ -433,7 +434,7 @@ const CLOUD_ASSIGNMENT_COLUMNS = new Set([
   "show_leaderboard", "enable_lockdown", "randomize_questions",
   "allow_student_review", "allow_review", "enable_point_redemption",
   "game_mode", "game_duration_minutes", "questions_per_round",
-  "show_answer_timing", "student_accommodations",
+  "show_answer_timing", "animation_scaffolding", "student_accommodations",
   "socratic_retries", "assessment_format", "part_timers_seconds",
   "is_active", "is_started", "started_at", "expires_at", "timer_paused", "is_paused",
   "paused_remaining_seconds", "timer_remaining_seconds", "remaining_seconds",
@@ -590,7 +591,7 @@ async function createAssignmentOnCloud(assignmentData) {
   const optionalCols = [
     "expires_at", "part_timers_seconds", "socratic_retries", "assessment_format",
     "game_mode", "game_duration_minutes", "questions_per_round",
-    "show_answer_timing", "student_accommodations"
+    "show_answer_timing", "animation_scaffolding", "student_accommodations"
   ];
   let payload = { ...assignmentForCloud(assignment) };
   let lastError = null;
@@ -683,11 +684,20 @@ async function updateAssignment(join_code, patch) {
         delete activePatch.game_duration_minutes;
         delete activePatch.questions_per_round;
         delete activePatch.show_answer_timing;
+        delete activePatch.animation_scaffolding;
         delete activePatch.student_accommodations;
         delete activePatch.socratic_retries;
         delete activePatch.assessment_format;
         delete activePatch.part_timers_seconds;
         delete activePatch.expires_at;
+      }
+      if (Object.keys(activePatch).length === 0) {
+        return {
+          success: false,
+          source: "localStorage",
+          missingAnimationColumn: Boolean(missing.column === "animation_scaffolding" || Object.prototype.hasOwnProperty.call(patch, "animation_scaffolding")),
+          error: { message: "Column animation_scaffolding is missing in Supabase. Run supabase_animation_scaffolding.sql in SQL Editor." }
+        };
       }
     }
     lastError = error;
@@ -1121,7 +1131,7 @@ async function setAssignmentTimerState(join_code, state) {
     "revealed_explanation", "previous_correct_answer", "current_question_index",
     "per_question_seconds", "enable_point_redemption", "is_active", "is_started",
     "timer_remaining_seconds", "remaining_seconds", "is_paused",
-    "socratic_retries", "show_answer_timing"
+    "socratic_retries", "show_answer_timing", "animation_scaffolding"
   ];
   fields.forEach(field => {
     if (state[field] !== undefined) patch[field] = state[field];

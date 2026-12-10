@@ -46,6 +46,7 @@
   <script src="data/game_arena.js?v=20261207_rocket2"></script>
   <script src="data/frq_fbd_canvas.js?v=20261208_svgfit"></script>
   <script src="data/frq_graph_canvas.js?v=20261208_svgfit"></script>
+  <script src="data/scene_animator.js?v=20261210_u5anim1"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" defer></script>
@@ -507,6 +508,17 @@
                 <span class="text-[10px] text-slate-400 block font-normal leading-tight">(Students who miss a question recover points via interactive simulations and analytical theory)</span>
               </div>
             </label>
+            <div class="bg-slate-900 border border-amber-500/40 p-3 rounded-xl col-span-1 sm:col-span-2 lg:col-span-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div>
+                <span class="font-bold text-amber-300">🎬 Inkworks Diagram Animations (Unit 5 Scaffolding)</span>
+                <span class="text-[10px] text-slate-400 block font-normal leading-tight">(Control whether students see pre-answer setup previews, post-answer simulations, or static diagrams only)</span>
+              </div>
+              <select id="opt-animation-scaffolding" class="rounded-lg border border-slate-700 bg-slate-950 text-amber-200 text-xs font-bold px-3 py-2 focus:outline-none focus:border-amber-400">
+                <option value="after_answer" selected>🎬 After Answer / Review Only (POE — Recommended)</option>
+                <option value="setup_and_outcome">🎬 Setup Preview + Full Outcome (Full Scaffolding)</option>
+                <option value="off">🚫 Off (Static Diagrams Only)</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -1638,6 +1650,9 @@
               <button onclick="toggleLiveFrqRevealPerPart()" id="lc-btn-frq-reveal" class="hidden pressable px-3 py-1.5 rounded-xl border border-slate-600 bg-slate-800/90 hover:bg-slate-700 text-slate-200 font-bold text-xs transition items-center gap-1.5 shadow-md" title="Toggle showing the Official Answer after each locked FRQ part before moving to the next part">
                 <span id="lc-frq-reveal-text">🙈 Reveal/Part: OFF</span>
               </button>
+              <button onclick="openLiveProjectedAnimation()" id="lc-btn-animate" class="hidden pressable px-3 py-1.5 rounded-xl border border-amber-500/50 bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 font-bold text-xs transition items-center gap-1.5 shadow-md" title="Project Inkworks Unit 5 Physics Animation">
+                <span>🎬</span> <span>Animate</span>
+              </button>
               <button onclick="toggleLivePointRedemption()" id="lc-btn-redemption" class="pressable px-3 py-1.5 rounded-xl border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 font-bold text-xs transition flex items-center gap-1.5 shadow-md" title="Toggle Point Recovery Simulations for Students">
                 <span>🎮</span> <span id="lc-redemption-text">Redemption: ON</span>
               </button>
@@ -2375,6 +2390,43 @@
       if (typeof refreshOpenAssignmentSettingsPopover === "function") refreshOpenAssignmentSettingsPopover(joinCode);
     }
     window.toggleAssignmentMcqPerQuestionRationale = toggleAssignmentMcqPerQuestionRationale;
+
+    async function toggleAssignmentAnimationScaffolding(joinCode) {
+      const target = (activeAssignments || []).find(a => a.join_code === joinCode);
+      if (!target) return;
+      const order = ["after_answer", "setup_and_outcome", "off"];
+      const prevMode = order.includes(target.animation_scaffolding) ? target.animation_scaffolding : "after_answer";
+      const nextMode = order[(order.indexOf(prevMode) + 1) % order.length];
+      target.animation_scaffolding = nextMode;
+      if (currentLiveAssignment && currentLiveAssignment.join_code === joinCode) {
+        currentLiveAssignment.animation_scaffolding = nextMode;
+      }
+      const res = await setAssignmentTimerState(joinCode, { animation_scaffolding: nextMode });
+      if (!res || res.success !== true) {
+        if (res && res.missingAnimationColumn) {
+          showTeacherToast(
+            "SQL Column Needed for Sync",
+            "Run supabase_animation_scaffolding.sql in Supabase SQL Editor to persist animation mode across devices.",
+            "brass",
+            5500
+          );
+        } else {
+          target.animation_scaffolding = prevMode;
+          showTeacherToast("Could not update animation mode", res?.error?.message || "Database error", "coral", 3500);
+          return;
+        }
+      } else {
+        const msg = nextMode === "setup_and_outcome"
+          ? `Code ${joinCode}: Full Scaffolding ON (students can preview Setup before answering + simulate Outcome after).`
+          : (nextMode === "off"
+              ? `Code ${joinCode}: Diagram animations turned OFF.`
+              : `Code ${joinCode}: POE Mode (Outcome simulation unlocks after answering/review).`);
+        showTeacherToast("Diagram Animation Mode Updated", msg, nextMode === "off" ? "brass" : "lime", 3200);
+      }
+      await loadAssignmentsTable();
+      if (typeof refreshOpenAssignmentSettingsPopover === "function") refreshOpenAssignmentSettingsPopover(joinCode);
+    }
+    window.toggleAssignmentAnimationScaffolding = toggleAssignmentAnimationScaffolding;
 
     async function toggleAssignmentStudentReview(joinCode) {
       const target = (activeAssignments || []).find(a => a.join_code === joinCode);
@@ -3343,6 +3395,7 @@
       const randomizeQuestions = document.getElementById("opt-randomize").checked;
       const allowReview = document.getElementById("opt-review").checked;
       const allowPointRedemption = document.getElementById("opt-point-redemption") ? document.getElementById("opt-point-redemption").checked : true;
+      const animationScaffolding = document.getElementById("opt-animation-scaffolding")?.value || "after_answer";
 
       const frqRevealPerPart = Boolean(document.getElementById("teacher-frq-reveal-per-part")?.checked);
       const frqPracticeNoPoints = !isTeacherLed && Boolean(document.getElementById("teacher-frq-practice-ungraded")?.checked);
@@ -3387,6 +3440,7 @@
         randomize_questions: randomizeQuestions,
         allow_student_review: allowReview,
         enable_point_redemption: allowPointRedemption,
+        animation_scaffolding: animationScaffolding,
         assessment_format: isFrqQuiz ? "frq" : "mcq",
         socratic_retries: socraticRetries,
         current_question_index: 0,
@@ -3764,6 +3818,14 @@
         } else if (a.quiz_mode !== 'teacher_led' && curMcqPerQ) {
           settingChips.push(`<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 whitespace-nowrap">💡 Rationale/Q</span>`);
         }
+        const curAnimMode = a.animation_scaffolding || "after_answer";
+        if (curAnimMode === "setup_and_outcome") {
+          settingChips.push(`<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/35 whitespace-nowrap">🎬 Anim: Full</span>`);
+        } else if (curAnimMode === "off") {
+          settingChips.push(`<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-400 border border-slate-700 whitespace-nowrap">🚫 Anim: Off</span>`);
+        } else {
+          settingChips.push(`<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 whitespace-nowrap">🎬 Anim: POE</span>`);
+        }
         const settingChipsHtml = settingChips.length > 0
           ? `<div class="mt-1.5 flex flex-wrap items-center gap-1.5">${settingChips.join('')}</div>`
           : '';
@@ -4038,6 +4100,22 @@
             <div class="text-[11px] text-slate-400">Let students review after submitting</div>
           </div>
           ${pill(curReview, "Allowed", "Locked")}
+        </button>
+      `);
+      const curAnim = a.animation_scaffolding || "after_answer";
+      const animPillCls = curAnim === "off"
+        ? "bg-slate-800 text-slate-400 border-slate-700"
+        : (curAnim === "setup_and_outcome"
+            ? "bg-amber-500/20 text-amber-300 border-amber-400/50"
+            : "bg-emerald-500/20 text-emerald-300 border-emerald-400/50");
+      const animLabel = curAnim === "setup_and_outcome" ? "Setup + Outcome" : (curAnim === "off" ? "OFF" : "After Answer");
+      optionRows.push(`
+        <button type="button" onclick="toggleAssignmentAnimationScaffolding('${a.join_code}')" class="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-800/80 transition text-left">
+          <div>
+            <div class="text-xs font-bold text-slate-100">🎬 Diagram Animations</div>
+            <div class="text-[11px] text-slate-400">Cycle POE (After Answer) / Full / Off</div>
+          </div>
+          <span class="px-2 py-0.5 rounded-full text-[11px] font-black border shrink-0 ${animPillCls}">${animLabel}</span>
         </button>
       `);
 
@@ -5684,10 +5762,26 @@
     }
     window.lcDirectAdvancePart = lcDirectAdvancePart;
 
+    function openLiveProjectedAnimation() {
+      const q = currentLiveQuiz && currentLiveQuiz.questions && currentLiveQuiz.questions[currentLiveIndex];
+      const qid = q && (q.question_id || q.id);
+      if (!qid || !window.PhysicsSceneAnimator || !window.PhysicsSceneAnimator.hasScene(qid)) return;
+      const unlocked = Boolean(currentLiveAssignment && (currentLiveAssignment.discussion_active || currentLiveAssignment.answer_revealed));
+      window.PhysicsSceneAnimator.openModal(qid, unlocked ? "outcome" : "setup");
+    }
+    window.openLiveProjectedAnimation = openLiveProjectedAnimation;
+
     function renderLiveControl() {
       const q = currentLiveQuiz.questions[currentLiveIndex];
       const total = currentLiveQuiz.questions.length;
       const isFrqLive = isLiveAssessmentFrq();
+      const lcAnimBtn = document.getElementById("lc-btn-animate");
+      if (lcAnimBtn) {
+        const qid = q && (q.question_id || q.id);
+        const hasAnim = Boolean(qid && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(qid));
+        lcAnimBtn.classList.toggle("hidden", !hasAnim);
+        lcAnimBtn.classList.toggle("flex", hasAnim);
+      }
       const questionIdentity = `${currentLiveQuiz.id || ''}:${currentLiveIndex}:${q.card_image || ''}`;
       const questionChanged = questionIdentity !== lastRenderedLiveQuestion;
       lastRenderedLiveQuestion = questionIdentity;

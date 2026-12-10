@@ -47,6 +47,7 @@
   <script src="data/game_arena.js?v=20261207_rocket2"></script>
   <script src="data/frq_fbd_canvas.js?v=20261208_svgfit"></script>
   <script src="data/frq_graph_canvas.js?v=20261208_svgfit"></script>
+  <script src="data/scene_animator.js?v=20261210_u5anim1"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js" defer></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" defer></script>
@@ -782,6 +783,9 @@
               <span id="active-q-subinfo" class="text-base text-slate-200 font-bold">Question 1 of 10</span>
             </div>
             <div class="flex items-center gap-2.5">
+              <button type="button" onclick="openCurrentMcqSceneAnimation()" id="btn-mcq-animate-scene" class="hidden pressable px-3.5 py-2 rounded-xl border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-sm font-bold flex items-center gap-1.5 transition" title="Open Interactive Inkworks Physics Animation">
+                <span>🎬</span> <span id="btn-mcq-animate-text">Visualize Setup</span>
+              </button>
               <button onclick="toggleCardDrawingMode(event)" id="hdr-btn-toggle-canvas" class="pressable px-3 py-2 rounded-xl border border-slate-700 hover:border-cyan-500/50 bg-slate-800 text-slate-200 text-sm font-bold flex items-center gap-1.5 transition" title="Toggle Drawing Tool on Question Card">
                 <span>✏️</span> <span id="hdr-canvas-text">Draw</span>
               </button>
@@ -1121,7 +1125,12 @@
                   <span id="frq-points-badge" class="px-3 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 font-bold text-sm">2 pts</span>
                   <span id="frq-task-verb-badge" class="px-2.5 py-1 rounded-lg bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 font-extrabold text-xs uppercase tracking-wider">DERIVE</span>
                 </div>
-                <span id="frq-tool-pill" class="text-xs font-bold px-3 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">Written / Derivation</span>
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="openCurrentFrqSceneAnimation()" id="btn-frq-animate-scene" class="hidden pressable px-3 py-1 rounded-xl border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-bold items-center gap-1.5 transition" title="Open Interactive Inkworks Physics Animation">
+                    <span>🎬</span> <span id="btn-frq-animate-text">Visualize Setup</span>
+                  </button>
+                  <span id="frq-tool-pill" class="text-xs font-bold px-3 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">Written / Derivation</span>
+                </div>
               </div>
               <p id="frq-part-prompt-text" class="text-lg sm:text-xl text-white font-bold leading-relaxed"></p>
               <!-- Optional Per-Part Supplementary Figure (e.g., Graph or Second Apparatus) -->
@@ -4293,6 +4302,18 @@
       });
 
       feedbackPanel.classList.remove("hidden");
+      if (q && q.question_id && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(q.question_id) && getAssignmentAnimationMode() !== "off") {
+        const animRow = document.createElement("div");
+        animRow.className = "pt-2 flex flex-wrap items-center gap-2";
+        const animBtn = document.createElement("button");
+        animBtn.type = "button";
+        animBtn.className = "pressable px-3.5 py-2 rounded-xl border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition";
+        animBtn.innerHTML = "<span>▶</span> <span>Simulate Outcome (Inkworks)</span>";
+        animBtn.onclick = () => window.PhysicsSceneAnimator.openModal(q.question_id, "outcome");
+        animRow.appendChild(animBtn);
+        contentEl.appendChild(animRow);
+      }
+      if (typeof updateMcqAnimateButton === "function") updateMcqAnimateButton();
     }
 
     // ============================================================================
@@ -4972,7 +4993,105 @@
       }
 
       updateGridHighlights();
+      if (typeof updateMcqAnimateButton === "function") updateMcqAnimateButton();
     }
+
+    function getAssignmentAnimationMode(assignmentObj) {
+      const src = assignmentObj || currentAssignment;
+      const mode = String((src && src.animation_scaffolding) || "after_answer").trim();
+      return (mode === "off" || mode === "setup_and_outcome" || mode === "after_answer") ? mode : "after_answer";
+    }
+
+    function isCurrentMcqAnimationOutcomeUnlocked(realIdx) {
+      if (isExamSubmitted) return true;
+      if (quizMode === "teacher_led") return Boolean(answerRevealed || discussionActive);
+      if (isStudentPacedInstantFeedback() && studentLockedAnswers[realIdx]) return true;
+      if (isGamifiedSession && gamifiedScoredQuestions.has(realIdx)) return true;
+      return false;
+    }
+
+    function updateMcqAnimateButton() {
+      const btn = document.getElementById("btn-mcq-animate-scene");
+      const txtEl = document.getElementById("btn-mcq-animate-text");
+      if (!btn || !currentQuiz || !Array.isArray(currentQuiz.questions)) return;
+      const realIdx = questionOrder[currentQuestionIdx];
+      const q = currentQuiz.questions[realIdx];
+      const qid = q && (q.question_id || q.id);
+      const animMode = getAssignmentAnimationMode();
+      if (!qid || animMode === "off" || !window.PhysicsSceneAnimator || !window.PhysicsSceneAnimator.hasScene(qid)) {
+        btn.classList.add("hidden");
+        return;
+      }
+      const unlocked = isCurrentMcqAnimationOutcomeUnlocked(realIdx);
+      if (animMode === "after_answer" && !unlocked) {
+        btn.classList.add("hidden");
+        return;
+      }
+      btn.classList.remove("hidden");
+      if (unlocked) {
+        btn.className = "pressable px-3.5 py-2 rounded-xl border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-sm font-bold flex items-center gap-1.5 transition";
+        if (txtEl) txtEl.textContent = "Simulate Outcome";
+      } else {
+        btn.className = "pressable px-3.5 py-2 rounded-xl border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-sm font-bold flex items-center gap-1.5 transition";
+        if (txtEl) txtEl.textContent = "Visualize Setup";
+      }
+    }
+
+    function openCurrentMcqSceneAnimation() {
+      if (!currentQuiz || !Array.isArray(currentQuiz.questions)) return;
+      const realIdx = questionOrder[currentQuestionIdx];
+      const q = currentQuiz.questions[realIdx];
+      const qid = q && (q.question_id || q.id);
+      const animMode = getAssignmentAnimationMode();
+      if (!qid || animMode === "off" || !window.PhysicsSceneAnimator || !window.PhysicsSceneAnimator.hasScene(qid)) return;
+      const unlocked = isCurrentMcqAnimationOutcomeUnlocked(realIdx);
+      if (animMode === "after_answer" && !unlocked) return;
+      window.PhysicsSceneAnimator.openModal(qid, unlocked ? "outcome" : "setup");
+    }
+
+    function updateFrqAnimateButton() {
+      const btn = document.getElementById("btn-frq-animate-scene");
+      const txtEl = document.getElementById("btn-frq-animate-text");
+      if (!btn || !currentQuiz || !Array.isArray(currentQuiz.questions)) return;
+      const part = currentQuiz.questions[frqPartIdx] || currentQuiz.questions[0];
+      const qid = part && (part.question_id || part.id);
+      const animMode = getAssignmentAnimationMode();
+      if (!qid || animMode === "off" || !window.PhysicsSceneAnimator || !window.PhysicsSceneAnimator.hasScene(qid)) {
+        btn.classList.add("hidden");
+        btn.classList.remove("flex");
+        return;
+      }
+      const pState = ensureFrqPartState(frqPartIdx);
+      const unlocked = Boolean((pState && pState.locked) || isExamSubmitted);
+      if (animMode === "after_answer" && !unlocked) {
+        btn.classList.add("hidden");
+        btn.classList.remove("flex");
+        return;
+      }
+      btn.classList.remove("hidden");
+      btn.classList.add("flex");
+      if (unlocked) {
+        btn.className = "pressable px-3 py-1 rounded-xl border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold flex items-center gap-1.5 transition";
+        if (txtEl) txtEl.textContent = "Simulate Outcome";
+      } else {
+        btn.className = "pressable px-3 py-1 rounded-xl border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-bold flex items-center gap-1.5 transition";
+        if (txtEl) txtEl.textContent = "Visualize Setup";
+      }
+    }
+
+    function openCurrentFrqSceneAnimation() {
+      if (!currentQuiz || !Array.isArray(currentQuiz.questions)) return;
+      const part = currentQuiz.questions[frqPartIdx] || currentQuiz.questions[0];
+      const qid = part && (part.question_id || part.id);
+      const animMode = getAssignmentAnimationMode();
+      if (!qid || animMode === "off" || !window.PhysicsSceneAnimator || !window.PhysicsSceneAnimator.hasScene(qid)) return;
+      const pState = ensureFrqPartState(frqPartIdx);
+      const unlocked = Boolean((pState && pState.locked) || isExamSubmitted);
+      if (animMode === "after_answer" && !unlocked) return;
+      window.PhysicsSceneAnimator.openModal(qid, unlocked ? "outcome" : "setup");
+    }
+    window.openCurrentMcqSceneAnimation = openCurrentMcqSceneAnimation;
+    window.openCurrentFrqSceneAnimation = openCurrentFrqSceneAnimation;
 
     function isStudentPacedInstantFeedback() {
       return quizMode === "student_led"
@@ -5852,6 +5971,7 @@
         currentAssignment.socratic_retries = Number(assignment.socratic_retries);
         if (isFrqAssessmentActive()) {
           updateFrqHeaderBadges();
+      if (typeof updateFrqAnimateButton === "function") updateFrqAnimateButton();
           const curPart = currentQuiz?.questions?.[frqPartIdx];
           if (curPart) updateFrqAttemptAndFeedbackUI(curPart, ensureFrqPartState(frqPartIdx));
         }
@@ -6784,6 +6904,13 @@
               ${fb.summary ? `<div class="text-slate-200 font-semibold leading-relaxed">${formatRichPhysicsHtml(fb.summary)}</div>` : ""}
               <div class="text-emerald-100 leading-relaxed whitespace-pre-wrap">${formatRichPhysicsHtml(modelSolution)}</div>
             </div>
+            ${(part.question_id && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(part.question_id) && getAssignmentAnimationMode() !== "off") ? `
+              <div>
+                <button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(part.question_id)}', 'outcome')" class="pressable px-3.5 py-2 rounded-xl border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition">
+                  <span>▶</span> <span>Simulate Outcome (Inkworks)</span>
+                </button>
+              </div>
+            ` : ""}
           `;
           container.appendChild(card);
         });
@@ -6859,6 +6986,16 @@
             <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-5 text-sm space-y-1.5">
               <span class="font-bold uppercase tracking-wider text-emerald-400 block text-xs">Official College Board Scoring Rationale</span>
               <p class="text-slate-300 leading-relaxed font-sans text-sm">${q.explanation}</p>
+            </div>
+          `;
+        }
+        const revQid = q && (q.question_id || q.id);
+        if (revQid && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(revQid) && getAssignmentAnimationMode() !== "off") {
+          html += `
+            <div>
+              <button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(revQid)}', 'outcome')" class="pressable px-3.5 py-2 rounded-xl border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition">
+                <span>▶</span> <span>Simulate Outcome (Inkworks)</span>
+              </button>
             </div>
           `;
         }
@@ -9713,6 +9850,7 @@
 
       syncFrqPageToPart(currentQuiz?.questions?.[frqPartIdx]);
       updateFrqHeaderBadges();
+      if (typeof updateFrqAnimateButton === "function") updateFrqAnimateButton();
 
       const timerPill = document.getElementById("frq-teacher-timer-pill");
       if (timerPill) {
@@ -9842,6 +9980,7 @@
               const curPart = currentQuiz?.questions?.[frqPartIdx];
               if (curPart) {
                 updateFrqHeaderBadges();
+      if (typeof updateFrqAnimateButton === "function") updateFrqAnimateButton();
                 updateFrqAttemptAndFeedbackUI(curPart, ensureFrqPartState(frqPartIdx));
               }
             }
@@ -9860,6 +9999,7 @@
       const retries = Number(currentAssignment?.socratic_retries ?? 1);
 
       updateFrqHeaderBadges();
+      if (typeof updateFrqAnimateButton === "function") updateFrqAnimateButton();
 
       // Navigation pills (clickable freely in Student-Led mode; lockstep in Teacher-Led mode)
       const isTeacherSync = quizMode === "teacher_led";
@@ -11133,6 +11273,9 @@
           const solHtml = solText
             ? `<div class="mt-2 p-3 rounded-xl bg-emerald-950/35 border border-emerald-500/35 text-xs text-emerald-100 leading-relaxed"><span class="font-black text-emerald-300 uppercase tracking-wider block mb-1">✓ Official Solution / Feedback</span>${formatRichPhysicsHtml(solText)}</div>`
             : "";
+          const animBtnHtml = (pq.question_id && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(pq.question_id))
+            ? `<div class="pt-1"><button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(pq.question_id)}', 'outcome')" class="pressable px-3 py-1.5 rounded-xl border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 transition">▶ Simulate Outcome</button></div>`
+            : "";
           return `
             <div class="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2">
               <div class="flex items-center justify-between gap-2">
@@ -11142,6 +11285,7 @@
               <div class="text-xs text-slate-200 whitespace-pre-wrap leading-relaxed">${textHtml}</div>
               ${svgHtml}
               ${solHtml}
+              ${animBtnHtml}
             </div>
           `;
         }).join("");
@@ -11181,6 +11325,10 @@
         const expHtml = k.explanation
           ? `<div class="mt-1.5 text-xs text-slate-300 leading-relaxed"><span class="font-bold text-emerald-400 uppercase text-[10px] mr-1">Rationale:</span>${k.explanation}</div>`
           : "";
+        const portQid = q && (q.question_id || q.id);
+        const portAnimBtn = (portQid && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(portQid))
+          ? `<div class="pt-1"><button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(portQid)}', 'outcome')" class="pressable px-3 py-1 rounded-lg border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 transition">▶ Simulate Outcome</button></div>`
+          : "";
         return `
           <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -11188,6 +11336,7 @@
               <span class="px-2 py-0.5 rounded-md border text-[11px] font-mono font-bold ${badgeCls}">Your Answer: ${escapeHtml(chosen || "—")}${!ok && keyAns ? ` • Key: ${escapeHtml(keyAns)}` : " ✓"}</span>
             </div>
             ${expHtml}
+            ${portAnimBtn}
           </div>
         `;
       }).join("");
