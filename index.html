@@ -47,7 +47,8 @@
   <script src="data/game_arena.js?v=20261207_rocket2"></script>
   <script src="data/frq_fbd_canvas.js?v=20261208_svgfit"></script>
   <script src="data/frq_graph_canvas.js?v=20261208_svgfit"></script>
-  <script src="data/scene_animator.js?v=20261210_u5anim1"></script>
+  <script src="data/scene_animator.js?v=20261210_u5v2"></script>
+  <script src="data/scenes/unit5.js?v=20261210_u5v2"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js" defer></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" defer></script>
@@ -2062,6 +2063,8 @@
       clearInterval(timerInterval);
       clearInterval(teacherLedPollInterval);
       clearInterval(lobbyPollInterval);
+      if (window._mcqConfigPollInterval) clearInterval(window._mcqConfigPollInterval);
+      if (window._frqConfigPollInterval) clearInterval(window._frqConfigPollInterval);
       if (perQTimerInterval) clearInterval(perQTimerInterval);
       clearActiveStudentSession();
       pendingRestoredProgress = null;
@@ -3853,6 +3856,32 @@
         document.getElementById("student-perq-box").classList.add("hidden");
         document.getElementById("timer-container").classList.remove("hidden");
         if (perQTimerInterval) clearInterval(perQTimerInterval);
+        if (window._mcqConfigPollInterval) clearInterval(window._mcqConfigPollInterval);
+        if (currentAssignment?.join_code && typeof getAssignmentByCode === "function") {
+          window._mcqConfigPollInterval = setInterval(async () => {
+            const runner = document.getElementById("view-exam-runner");
+            if (!runner || runner.classList.contains("hidden") || isExamSubmitted || quizMode === "teacher_led" || !currentAssignment?.join_code) return;
+            try {
+              const fresh = await getAssignmentByCode(currentAssignment.join_code);
+              if (!fresh) return;
+              let needBtnRefresh = false;
+              if (fresh.animation_scaffolding !== undefined && fresh.animation_scaffolding !== currentAssignment.animation_scaffolding) {
+                currentAssignment.animation_scaffolding = fresh.animation_scaffolding;
+                needBtnRefresh = true;
+                if (getAssignmentAnimationMode() === "off" && window.PhysicsSceneAnimator?.closeModal) {
+                  window.PhysicsSceneAnimator.closeModal();
+                }
+              }
+              if (fresh.show_answer_timing !== undefined && fresh.show_answer_timing !== currentAssignment.show_answer_timing) {
+                currentAssignment.show_answer_timing = fresh.show_answer_timing;
+                needBtnRefresh = true;
+              }
+              if (needBtnRefresh && typeof updateMcqAnimateButton === "function") {
+                updateMcqAnimateButton();
+              }
+            } catch (_) {}
+          }, 6000);
+        }
       }
 
       // Configure Sidebar Timer Card on Right Panel
@@ -5049,6 +5078,13 @@
       window.PhysicsSceneAnimator.openModal(qid, unlocked ? "outcome" : "setup");
     }
 
+    function isCurrentFrqPartAnimationOutcomeUnlocked(pState) {
+      if (isExamSubmitted) return true;
+      if (quizMode === "teacher_led") return Boolean(answerRevealed || discussionActive);
+      if (pState && pState.locked && isFrqRevealPerPartEnabled()) return true;
+      return false;
+    }
+
     function updateFrqAnimateButton() {
       const btn = document.getElementById("btn-frq-animate-scene");
       const txtEl = document.getElementById("btn-frq-animate-text");
@@ -5062,7 +5098,7 @@
         return;
       }
       const pState = ensureFrqPartState(frqPartIdx);
-      const unlocked = Boolean((pState && pState.locked) || isExamSubmitted);
+      const unlocked = isCurrentFrqPartAnimationOutcomeUnlocked(pState);
       if (animMode === "after_answer" && !unlocked) {
         btn.classList.add("hidden");
         btn.classList.remove("flex");
@@ -5086,7 +5122,7 @@
       const animMode = getAssignmentAnimationMode();
       if (!qid || animMode === "off" || !window.PhysicsSceneAnimator || !window.PhysicsSceneAnimator.hasScene(qid)) return;
       const pState = ensureFrqPartState(frqPartIdx);
-      const unlocked = Boolean((pState && pState.locked) || isExamSubmitted);
+      const unlocked = isCurrentFrqPartAnimationOutcomeUnlocked(pState);
       if (animMode === "after_answer" && !unlocked) return;
       window.PhysicsSceneAnimator.openModal(qid, unlocked ? "outcome" : "setup");
     }
@@ -5976,6 +6012,19 @@
           if (curPart) updateFrqAttemptAndFeedbackUI(curPart, ensureFrqPartState(frqPartIdx));
         }
       }
+      if (assignment.animation_scaffolding !== undefined && assignment.animation_scaffolding !== currentAssignment.animation_scaffolding) {
+        currentAssignment.animation_scaffolding = assignment.animation_scaffolding;
+        if (getAssignmentAnimationMode() === "off" && window.PhysicsSceneAnimator?.closeModal) {
+          window.PhysicsSceneAnimator.closeModal();
+        }
+        if (typeof updateMcqAnimateButton === "function") updateMcqAnimateButton();
+        if (typeof updateFrqAnimateButton === "function") updateFrqAnimateButton();
+      }
+      if (assignment.show_answer_timing !== undefined && assignment.show_answer_timing !== currentAssignment.show_answer_timing) {
+        currentAssignment.show_answer_timing = assignment.show_answer_timing;
+        if (typeof updateMcqAnimateButton === "function") updateMcqAnimateButton();
+        if (typeof updateFrqAnimateButton === "function") updateFrqAnimateButton();
+      }
 
       // 2. Sync per_question_seconds (supports per-part FRQ schedules incl. 0 = Manual, plus +30s / +60s)
       if (assignment.per_question_seconds !== undefined && Number(assignment.per_question_seconds) !== Number(currentAssignment.per_question_seconds)) {
@@ -6482,6 +6531,7 @@
       isExamSubmitted = true;
       clearInterval(timerInterval);
       clearInterval(teacherLedPollInterval);
+      if (window._mcqConfigPollInterval) clearInterval(window._mcqConfigPollInterval);
       if (perQTimerInterval) clearInterval(perQTimerInterval);
       if (typeof exitMiniGameActionPhase === 'function') exitMiniGameActionPhase();
       if (isGamifiedSession && window.GameArena) window.GameArena.SoundFX.victory();
@@ -9964,6 +10014,7 @@
 
       // Lightweight live sync so mid-class Teacher toggles (Reveal Official Answer Per Part / Retries) apply live
       if (window._frqConfigPollInterval) clearInterval(window._frqConfigPollInterval);
+      if (window._mcqConfigPollInterval) clearInterval(window._mcqConfigPollInterval);
       if (currentAssignment?.join_code && typeof getAssignmentByCode === "function") {
         window._frqConfigPollInterval = setInterval(async () => {
           const runner = document.getElementById("view-frq-runner");
@@ -9973,14 +10024,21 @@
             if (!fresh) return;
             const changed =
               fresh.show_answer_timing !== currentAssignment.show_answer_timing ||
+              fresh.animation_scaffolding !== currentAssignment.animation_scaffolding ||
               Number(fresh.socratic_retries ?? 1) !== Number(currentAssignment.socratic_retries ?? 1);
             if (changed) {
               currentAssignment.show_answer_timing = fresh.show_answer_timing;
+              if (fresh.animation_scaffolding !== undefined) {
+                currentAssignment.animation_scaffolding = fresh.animation_scaffolding;
+              }
               currentAssignment.socratic_retries = fresh.socratic_retries;
+              if (getAssignmentAnimationMode() === "off" && window.PhysicsSceneAnimator?.closeModal) {
+                window.PhysicsSceneAnimator.closeModal();
+              }
               const curPart = currentQuiz?.questions?.[frqPartIdx];
               if (curPart) {
                 updateFrqHeaderBadges();
-      if (typeof updateFrqAnimateButton === "function") updateFrqAnimateButton();
+                if (typeof updateFrqAnimateButton === "function") updateFrqAnimateButton();
                 updateFrqAttemptAndFeedbackUI(curPart, ensureFrqPartState(frqPartIdx));
               }
             }
@@ -10617,6 +10675,7 @@
       clearInterval(teacherLedPollInterval);
       if (frqEditTickInterval) clearInterval(frqEditTickInterval);
       if (window._frqConfigPollInterval) clearInterval(window._frqConfigPollInterval);
+      if (window._mcqConfigPollInterval) clearInterval(window._mcqConfigPollInterval);
 
       const parts = currentQuiz?.questions || [];
       let totalEarned = 0;
@@ -11248,6 +11307,18 @@
       const quiz = typeof findQuizInExamDb === "function" ? findQuizInExamDb(item.assessment_id) : null;
       const isFrq = item.assessment_format === "frq";
       const isPractice = String(item.show_answer_timing || "").startsWith("practice_");
+      let portAnimMode = item._resolvedAnimMode || item.animation_scaffolding || "";
+      if (!portAnimMode && item.join_code && typeof getAssignmentByCode === "function") {
+        try {
+          const freshAssign = await getAssignmentByCode(item.join_code);
+          if (freshAssign && freshAssign.animation_scaffolding) {
+            portAnimMode = freshAssign.animation_scaffolding;
+          }
+        } catch (_) {}
+      }
+      portAnimMode = String(portAnimMode || "after_answer").trim();
+      item._resolvedAnimMode = portAnimMode;
+      const portAnimAllowed = portAnimMode !== "off";
 
       if (isFrq) {
         const parts = Array.isArray(quiz?.questions) ? quiz.questions : [];
@@ -11273,7 +11344,7 @@
           const solHtml = solText
             ? `<div class="mt-2 p-3 rounded-xl bg-emerald-950/35 border border-emerald-500/35 text-xs text-emerald-100 leading-relaxed"><span class="font-black text-emerald-300 uppercase tracking-wider block mb-1">✓ Official Solution / Feedback</span>${formatRichPhysicsHtml(solText)}</div>`
             : "";
-          const animBtnHtml = (pq.question_id && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(pq.question_id))
+          const animBtnHtml = (portAnimAllowed && pq.question_id && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(pq.question_id))
             ? `<div class="pt-1"><button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(pq.question_id)}', 'outcome')" class="pressable px-3 py-1.5 rounded-xl border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 transition">▶ Simulate Outcome</button></div>`
             : "";
           return `
@@ -11326,7 +11397,7 @@
           ? `<div class="mt-1.5 text-xs text-slate-300 leading-relaxed"><span class="font-bold text-emerald-400 uppercase text-[10px] mr-1">Rationale:</span>${k.explanation}</div>`
           : "";
         const portQid = q && (q.question_id || q.id);
-        const portAnimBtn = (portQid && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(portQid))
+        const portAnimBtn = (portAnimAllowed && portQid && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(portQid))
           ? `<div class="pt-1"><button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(portQid)}', 'outcome')" class="pressable px-3 py-1 rounded-lg border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 transition">▶ Simulate Outcome</button></div>`
           : "";
         return `

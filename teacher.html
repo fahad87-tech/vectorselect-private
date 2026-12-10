@@ -46,7 +46,8 @@
   <script src="data/game_arena.js?v=20261207_rocket2"></script>
   <script src="data/frq_fbd_canvas.js?v=20261208_svgfit"></script>
   <script src="data/frq_graph_canvas.js?v=20261208_svgfit"></script>
-  <script src="data/scene_animator.js?v=20261210_u5anim1"></script>
+  <script src="data/scene_animator.js?v=20261210_u5v2"></script>
+  <script src="data/scenes/unit5.js?v=20261210_u5v2"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" defer></script>
@@ -5224,6 +5225,10 @@
         container.appendChild(stemCard);
       }
 
+      window._teacherPreviewAnimSeq = (currentSelectedQuiz.questions || [])
+        .map(q => q && (q.question_id || q.id))
+        .filter(id => id && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(id));
+
       currentSelectedQuiz.questions.forEach((q, idx) => {
         const card = document.createElement("div");
         card.className = "bg-slate-950/80 border border-slate-800 rounded-3xl p-6 space-y-4 shadow-lg";
@@ -5256,8 +5261,8 @@
           const frqAnimQid = q.question_id || q.id || "";
           const frqPreviewAnimBtns = (frqAnimQid && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(frqAnimQid))
             ? `<div class="flex items-center gap-1.5">
-                <button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(frqAnimQid)}', 'setup', { allowModeToggle: true })" class="pressable px-2.5 py-1 rounded-lg border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-bold transition">🎬 Setup</button>
-                <button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(frqAnimQid)}', 'outcome', { allowModeToggle: true })" class="pressable px-2.5 py-1 rounded-lg border border-emerald-500/45 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold transition">▶ Full Sim</button>
+                <button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(frqAnimQid)}', 'setup', { allowModeToggle: true, sequence: window._teacherPreviewAnimSeq })" class="pressable px-2.5 py-1 rounded-lg border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-bold transition">🎬 Setup</button>
+                <button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(frqAnimQid)}', 'outcome', { allowModeToggle: true, sequence: window._teacherPreviewAnimSeq })" class="pressable px-2.5 py-1 rounded-lg border border-emerald-500/45 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold transition">▶ Full Sim</button>
               </div>`
             : "";
           card.innerHTML = `
@@ -5279,8 +5284,8 @@
         const mcqAnimQid = q.question_id || q.id || "";
         const mcqPreviewAnimBtns = (mcqAnimQid && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(mcqAnimQid))
           ? `<div class="flex items-center gap-1.5">
-              <button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(mcqAnimQid)}', 'setup', { allowModeToggle: true })" class="pressable px-2.5 py-1 rounded-lg border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-bold transition">🎬 Setup</button>
-              <button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(mcqAnimQid)}', 'outcome', { allowModeToggle: true })" class="pressable px-2.5 py-1 rounded-lg border border-emerald-500/45 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold transition">▶ Full Sim</button>
+              <button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(mcqAnimQid)}', 'setup', { allowModeToggle: true, sequence: window._teacherPreviewAnimSeq })" class="pressable px-2.5 py-1 rounded-lg border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-bold transition">🎬 Setup</button>
+              <button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(mcqAnimQid)}', 'outcome', { allowModeToggle: true, sequence: window._teacherPreviewAnimSeq })" class="pressable px-2.5 py-1 rounded-lg border border-emerald-500/45 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold transition">▶ Full Sim</button>
             </div>`
           : "";
         let cardHtml = `
@@ -5787,7 +5792,10 @@
       const qid = q && (q.question_id || q.id);
       if (!qid || !window.PhysicsSceneAnimator || !window.PhysicsSceneAnimator.hasScene(qid)) return;
       const unlocked = Boolean(currentLiveAssignment && (currentLiveAssignment.discussion_active || currentLiveAssignment.answer_revealed));
-      window.PhysicsSceneAnimator.openModal(qid, unlocked ? "outcome" : "setup", { allowModeToggle: true });
+      const seq = (currentLiveQuiz.questions || [])
+        .map(x => x && (x.question_id || x.id))
+        .filter(id => id && window.PhysicsSceneAnimator.hasScene(id));
+      window.PhysicsSceneAnimator.openModal(qid, unlocked ? "outcome" : "setup", { allowModeToggle: true, sequence: seq });
     }
     window.openLiveProjectedAnimation = openLiveProjectedAnimation;
 
