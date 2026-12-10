@@ -5253,9 +5253,19 @@
                    <span class="text-base text-white font-bold leading-relaxed">${escapeHtml(sp.prompt_text || "")}</span>
                  </div>`).join("")}</div>`
             : `<p class="text-base sm:text-lg text-white font-bold leading-relaxed">${escapeHtml(q.prompt_text || "")}</p>`;
+          const frqAnimQid = q.question_id || q.id || "";
+          const frqPreviewAnimBtns = (frqAnimQid && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(frqAnimQid))
+            ? `<div class="flex items-center gap-1.5">
+                <button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(frqAnimQid)}', 'setup', { allowModeToggle: true })" class="pressable px-2.5 py-1 rounded-lg border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-bold transition">🎬 Setup</button>
+                <button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(frqAnimQid)}', 'outcome', { allowModeToggle: true })" class="pressable px-2.5 py-1 rounded-lg border border-emerald-500/45 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold transition">▶ Full Sim</button>
+              </div>`
+            : "";
           card.innerHTML = `
-            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
-              <span class="px-3.5 py-1 rounded-xl bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 font-black text-sm">${escapeHtml(q.part_label || ("Part " + (idx + 1)))}</span>
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <div class="flex items-center gap-2">
+                <span class="px-3.5 py-1 rounded-xl bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 font-black text-sm">${escapeHtml(q.part_label || ("Part " + (idx + 1)))}</span>
+                ${frqPreviewAnimBtns}
+              </div>
               <span class="px-3.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 font-extrabold text-sm">${q.max_points || 3} pts • Server Rubric</span>
             </div>
             ${promptHtml}
@@ -5266,9 +5276,19 @@
           return;
         }
 
+        const mcqAnimQid = q.question_id || q.id || "";
+        const mcqPreviewAnimBtns = (mcqAnimQid && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(mcqAnimQid))
+          ? `<div class="flex items-center gap-1.5">
+              <button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(mcqAnimQid)}', 'setup', { allowModeToggle: true })" class="pressable px-2.5 py-1 rounded-lg border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-bold transition">🎬 Setup</button>
+              <button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(mcqAnimQid)}', 'outcome', { allowModeToggle: true })" class="pressable px-2.5 py-1 rounded-lg border border-emerald-500/45 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold transition">▶ Full Sim</button>
+            </div>`
+          : "";
         let cardHtml = `
-          <div class="flex items-center justify-between border-b border-slate-800 pb-3">
-            <span class="px-3.5 py-1 rounded-xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-300 font-black text-sm">Question ${idx + 1}</span>
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+            <div class="flex items-center gap-2">
+              <span class="px-3.5 py-1 rounded-xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-300 font-black text-sm">Question ${idx + 1}</span>
+              ${mcqPreviewAnimBtns}
+            </div>
             <span class="px-3.5 py-1 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 font-extrabold text-sm">Official Answer: ${q.correct_answer || 'Pending Key'}</span>
           </div>
         `;
@@ -5767,7 +5787,7 @@
       const qid = q && (q.question_id || q.id);
       if (!qid || !window.PhysicsSceneAnimator || !window.PhysicsSceneAnimator.hasScene(qid)) return;
       const unlocked = Boolean(currentLiveAssignment && (currentLiveAssignment.discussion_active || currentLiveAssignment.answer_revealed));
-      window.PhysicsSceneAnimator.openModal(qid, unlocked ? "outcome" : "setup");
+      window.PhysicsSceneAnimator.openModal(qid, unlocked ? "outcome" : "setup", { allowModeToggle: true });
     }
     window.openLiveProjectedAnimation = openLiveProjectedAnimation;
 
