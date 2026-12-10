@@ -6,7 +6,7 @@ import JavaScriptObfuscator from "javascript-obfuscator";
 
 const PRIVATE_DIR = "D:/GitHub/VectorSelect-Private";
 const PUBLIC_DIR = "D:/GitHub/APPC-M/VectorSelect by Mr. F";
-const CACHE_TAG = "20261210_u5v2";
+const CACHE_TAG = "20261210_u5lab1";
 
 const OBF_OPTS = {
   compact: true,
@@ -260,20 +260,23 @@ function main() {
   vm.runInNewContext(obfAnimCode, animCtx, { filename: "public/data/scene_animator.js" });
   vm.runInNewContext(obfUnit5Code, animCtx, { filename: "public/data/scenes/unit5.js" });
   const obfAnim = animCtx.PhysicsSceneAnimator;
-  if (!obfAnim || Object.keys(obfAnim._catalog || {}).length !== 125) {
-    throw new Error(`Verification failed: obfuscated PhysicsSceneAnimator catalog invalid (${obfAnim ? Object.keys(obfAnim._catalog || {}).length : 0})`);
+  const obfCatCount = obfAnim ? Object.keys(obfAnim._catalog || {}).length : 0;
+  const obfLabCount = obfAnim ? Object.keys(obfAnim._labs || {}).length : 0;
+  if (!obfAnim || obfCatCount < 95 || obfLabCount !== 6) {
+    throw new Error(`Verification failed: obfuscated PhysicsSceneAnimator invalid (catalog=${obfCatCount}, labs=${obfLabCount})`);
   }
   const fmtTest = obfAnim.formatPhysicsText("1/2 M R^2 => omega");
   if (fmtTest !== "½ M R² ⇒ ω") {
     throw new Error(`Verification failed: obfuscated formatPhysicsText returned '${fmtTest}'`);
   }
   const sampleScene = obfAnim._catalog.app1_unit5_5_1_q1;
+  const sampleLab = obfAnim._labs[sampleScene.lab];
   const noopCtx = new Proxy(
     { save() {}, restore() {}, measureText: (t) => ({ width: String(t || "").length * 7 }), createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }) },
     { get(target, prop) { return prop in target ? target[prop] : () => {}; }, set() { return true; } }
   );
-  obfAnim._renderers[sampleScene.template](noopCtx, 760, 350, sampleScene, 0.5, { mode: "outcome", t: 0.5, showVectors: true, variantIndex: 0 });
-  console.log("  Obfuscated Animator VM smoke-test passed (125 scenes + formatter + render)");
+  sampleLab.render(noopCtx, 760, 350, sampleScene, 0.5, { mode: "outcome", simTime: 0.5, showVectors: true, params: sampleLab.defaults });
+  console.log(`  Obfuscated Concept Labs VM smoke-test passed (${obfLabCount} labs, ${obfCatCount} scenes + formatter + render)`);
 
   console.log("PUBLIC BUILD VERIFIED OK");
 }

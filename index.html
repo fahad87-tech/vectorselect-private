@@ -47,8 +47,8 @@
   <script src="data/game_arena.js?v=20261207_rocket2"></script>
   <script src="data/frq_fbd_canvas.js?v=20261208_svgfit"></script>
   <script src="data/frq_graph_canvas.js?v=20261208_svgfit"></script>
-  <script src="data/scene_animator.js?v=20261210_u5v2"></script>
-  <script src="data/scenes/unit5.js?v=20261210_u5v2"></script>
+  <script src="data/scene_animator.js?v=20261210_u5lab1"></script>
+  <script src="data/scenes/unit5.js?v=20261210_u5lab1"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js" defer></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" defer></script>
@@ -784,8 +784,8 @@
               <span id="active-q-subinfo" class="text-base text-slate-200 font-bold">Question 1 of 10</span>
             </div>
             <div class="flex items-center gap-2.5">
-              <button type="button" onclick="openCurrentMcqSceneAnimation()" id="btn-mcq-animate-scene" class="hidden pressable px-3.5 py-2 rounded-xl border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-sm font-bold flex items-center gap-1.5 transition" title="Open Interactive Inkworks Physics Animation">
-                <span>🎬</span> <span id="btn-mcq-animate-text">Visualize Setup</span>
+              <button type="button" onclick="openCurrentMcqSceneAnimation()" id="btn-mcq-animate-scene" class="hidden pressable px-3.5 py-2 rounded-xl border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-sm font-bold flex items-center gap-1.5 transition" title="Open Interactive Physics Concept Lab">
+                <span>🧪</span> <span id="btn-mcq-animate-text">Explore Concept</span>
               </button>
               <button onclick="toggleCardDrawingMode(event)" id="hdr-btn-toggle-canvas" class="pressable px-3 py-2 rounded-xl border border-slate-700 hover:border-cyan-500/50 bg-slate-800 text-slate-200 text-sm font-bold flex items-center gap-1.5 transition" title="Toggle Drawing Tool on Question Card">
                 <span>✏️</span> <span id="hdr-canvas-text">Draw</span>
@@ -1127,8 +1127,8 @@
                   <span id="frq-task-verb-badge" class="px-2.5 py-1 rounded-lg bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 font-extrabold text-xs uppercase tracking-wider">DERIVE</span>
                 </div>
                 <div class="flex items-center gap-2">
-                  <button type="button" onclick="openCurrentFrqSceneAnimation()" id="btn-frq-animate-scene" class="hidden pressable px-3 py-1 rounded-xl border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-bold items-center gap-1.5 transition" title="Open Interactive Inkworks Physics Animation">
-                    <span>🎬</span> <span id="btn-frq-animate-text">Visualize Setup</span>
+                  <button type="button" onclick="openCurrentFrqSceneAnimation()" id="btn-frq-animate-scene" class="hidden pressable px-3 py-1 rounded-xl border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-bold items-center gap-1.5 transition" title="Open Interactive Physics Concept Lab">
+                    <span>🧪</span> <span id="btn-frq-animate-text">Explore Concept</span>
                   </button>
                   <span id="frq-tool-pill" class="text-xs font-bold px-3 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">Written / Derivation</span>
                 </div>
@@ -4337,7 +4337,7 @@
         const animBtn = document.createElement("button");
         animBtn.type = "button";
         animBtn.className = "pressable px-3.5 py-2 rounded-xl border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition";
-        animBtn.innerHTML = "<span>▶</span> <span>Simulate Outcome (Inkworks)</span>";
+        animBtn.innerHTML = "<span>🧪</span> <span>Interactive Sim</span>";
         animBtn.onclick = () => window.PhysicsSceneAnimator.openModal(q.question_id, "outcome");
         animRow.appendChild(animBtn);
         contentEl.appendChild(animRow);
@@ -5059,10 +5059,10 @@
       btn.classList.remove("hidden");
       if (unlocked) {
         btn.className = "pressable px-3.5 py-2 rounded-xl border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-sm font-bold flex items-center gap-1.5 transition";
-        if (txtEl) txtEl.textContent = "Simulate Outcome";
+        if (txtEl) txtEl.textContent = "Interactive Sim";
       } else {
         btn.className = "pressable px-3.5 py-2 rounded-xl border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-sm font-bold flex items-center gap-1.5 transition";
-        if (txtEl) txtEl.textContent = "Visualize Setup";
+        if (txtEl) txtEl.textContent = "Explore Concept";
       }
     }
 
@@ -5108,10 +5108,10 @@
       btn.classList.add("flex");
       if (unlocked) {
         btn.className = "pressable px-3 py-1 rounded-xl border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold flex items-center gap-1.5 transition";
-        if (txtEl) txtEl.textContent = "Simulate Outcome";
+        if (txtEl) txtEl.textContent = "Interactive Sim";
       } else {
         btn.className = "pressable px-3 py-1 rounded-xl border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-bold flex items-center gap-1.5 transition";
-        if (txtEl) txtEl.textContent = "Visualize Setup";
+        if (txtEl) txtEl.textContent = "Explore Concept";
       }
     }
 
@@ -6957,7 +6957,7 @@
             ${(part.question_id && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(part.question_id) && getAssignmentAnimationMode() !== "off") ? `
               <div>
                 <button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(part.question_id)}', 'outcome')" class="pressable px-3.5 py-2 rounded-xl border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition">
-                  <span>▶</span> <span>Simulate Outcome (Inkworks)</span>
+                  <span>🧪</span> <span>Interactive Sim</span>
                 </button>
               </div>
             ` : ""}
@@ -7044,7 +7044,7 @@
           html += `
             <div>
               <button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(revQid)}', 'outcome')" class="pressable px-3.5 py-2 rounded-xl border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition">
-                <span>▶</span> <span>Simulate Outcome (Inkworks)</span>
+                <span>🧪</span> <span>Interactive Sim</span>
               </button>
             </div>
           `;
@@ -11345,7 +11345,7 @@
             ? `<div class="mt-2 p-3 rounded-xl bg-emerald-950/35 border border-emerald-500/35 text-xs text-emerald-100 leading-relaxed"><span class="font-black text-emerald-300 uppercase tracking-wider block mb-1">✓ Official Solution / Feedback</span>${formatRichPhysicsHtml(solText)}</div>`
             : "";
           const animBtnHtml = (portAnimAllowed && pq.question_id && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(pq.question_id))
-            ? `<div class="pt-1"><button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(pq.question_id)}', 'outcome')" class="pressable px-3 py-1.5 rounded-xl border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 transition">▶ Simulate Outcome</button></div>`
+            ? `<div class="pt-1"><button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(pq.question_id)}', 'outcome')" class="pressable px-3 py-1.5 rounded-xl border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 transition">🧪 Interactive Sim</button></div>`
             : "";
           return `
             <div class="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2">
@@ -11398,7 +11398,7 @@
           : "";
         const portQid = q && (q.question_id || q.id);
         const portAnimBtn = (portAnimAllowed && portQid && window.PhysicsSceneAnimator && window.PhysicsSceneAnimator.hasScene(portQid))
-          ? `<div class="pt-1"><button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(portQid)}', 'outcome')" class="pressable px-3 py-1 rounded-lg border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 transition">▶ Simulate Outcome</button></div>`
+          ? `<div class="pt-1"><button type="button" onclick="window.PhysicsSceneAnimator.openModal('${escapeHtml(portQid)}', 'outcome')" class="pressable px-3 py-1 rounded-lg border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 transition">🧪 Interactive Sim</button></div>`
           : "";
         return `
           <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1">

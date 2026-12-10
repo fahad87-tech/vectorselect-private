@@ -1,7 +1,8 @@
 /**
- * VectorSelect Inkworks Physics Scenario Animator — Core Rendering & Modal Engine
- * Pure template engine + Unicode physics formatter + topic-safe HUD filter + QA modal.
- * Unit packs register via window.PhysicsSceneAnimator.registerUnitScenes({...}).
+ * VectorSelect Interactive Concept Labs — 6 Auto-Fitted Physics Simulators
+ * Non-question-specific neutral parameters for before-answer exploration (0 formula leaks)
+ * and after-answer quantitative verification across APP1 & APPC.
+ * Unit packs register curated mappings via window.PhysicsSceneAnimator.registerUnitScenes({...}).
  */
 (function (global) {
   'use strict';
@@ -25,6 +26,8 @@
     purple: '#7c3aed',
     purpleFill: 'rgba(124, 58, 237, 0.14)'
   };
+
+  var MAX_SIM_TIME = 4.0;
 
   function formatPhysicsText(str) {
     if (str == null) return '';
@@ -53,7 +56,6 @@
       .replace(/\b1\/3\b/g, '⅓')
       .replace(/\b1\/4\b/g, '¼')
       .replace(/\b3\/4\b/g, '¾')
-      .replace(/\b1\/12\b/g, '1/12')
       .replace(/_0(?![0-9])/g, '₀')
       .replace(/_1(?![0-9])/g, '₁')
       .replace(/_2(?![0-9])/g, '₂')
@@ -72,11 +74,6 @@
     return a + (b - a) * t;
   }
 
-  function easeInOut(t) {
-    t = clamp(t, 0, 1);
-    return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-  }
-
   function roundRect(ctx, x, y, w, h, r) {
     r = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
@@ -86,6 +83,35 @@
     ctx.arcTo(x, y + h, x, y, r);
     ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
+  }
+
+  // Liang-Barsky segment clip so extended lines-of-action never exit canvas bounds
+  function clipLineToBox(x1, y1, x2, y2, xmin, ymin, xmax, ymax) {
+    var dx = x2 - x1;
+    var dy = y2 - y1;
+    var t0 = 0, t1 = 1;
+    var p = [-dx, dx, -dy, dy];
+    var q = [x1 - xmin, xmax - x1, y1 - ymin, ymax - y1];
+    for (var i = 0; i < 4; i++) {
+      if (Math.abs(p[i]) < 1e-9) {
+        if (q[i] < 0) return null;
+      } else {
+        var r = q[i] / p[i];
+        if (p[i] < 0) {
+          if (r > t1) return null;
+          if (r > t0) t0 = r;
+        } else {
+          if (r < t0) return null;
+          if (r < t1) t1 = r;
+        }
+      }
+    }
+    return {
+      x1: x1 + t0 * dx,
+      y1: y1 + t0 * dy,
+      x2: x1 + t1 * dx,
+      y2: y1 + t1 * dy
+    };
   }
 
   function drawPaperGrid(ctx, W, H) {
@@ -118,182 +144,144 @@
       ctx.lineTo(W, my + 0.5);
     }
     ctx.stroke();
-
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(0.75, 0.75, W - 1.5, H - 1.5);
   }
 
   function drawArrow(ctx, x1, y1, x2, y2, color, label, opts) {
     opts = opts || {};
-    var cleanLabel = label ? formatPhysicsText(label) : '';
+    var W = opts.W || 760;
+    var H = opts.H || 350;
     var dx = x2 - x1;
     var dy = y2 - y1;
     var len = Math.hypot(dx, dy);
-    if (len < 5) {
-      if (cleanLabel) {
-        ctx.save();
-        ctx.fillStyle = color || INK.inkSoft;
-        ctx.font = '700 11px "JetBrains Mono", monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(cleanLabel, x1, y1 - 8);
-        ctx.restore();
-      }
-      return;
-    }
-    var ang = Math.atan2(dy, dx);
+    if (len < 3) return;
     var head = opts.head || 8;
+    var ux = dx / len;
+    var uy = dy / len;
     ctx.save();
-    ctx.strokeStyle = color || INK.ink;
-    ctx.fillStyle = color || INK.ink;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
     ctx.lineWidth = opts.width || 2.3;
-    if (opts.dashed) ctx.setLineDash([4, 3]);
+    ctx.lineCap = 'round';
+    if (opts.dashed) ctx.setLineDash([5, 4]);
     ctx.beginPath();
     ctx.moveTo(x1, y1);
-    ctx.lineTo(x2 - Math.cos(ang) * (head * 0.6), y2 - Math.sin(ang) * (head * 0.6));
+    ctx.lineTo(x2, y2);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.beginPath();
     ctx.moveTo(x2, y2);
-    ctx.lineTo(x2 - head * Math.cos(ang - 0.42), y2 - head * Math.sin(ang - 0.42));
-    ctx.lineTo(x2 - head * Math.cos(ang + 0.42), y2 - head * Math.sin(ang + 0.42));
-    ctx.closePath();
-    ctx.fill();
-
-    if (cleanLabel) {
-      ctx.font = opts.font || '800 11px "JetBrains Mono", monospace';
-      ctx.textAlign = opts.labelAlign || 'center';
-      ctx.textBaseline = opts.labelBaseline || 'bottom';
-      var lx = opts.labelX != null ? opts.labelX : (x1 + x2) / 2;
-      var ly = opts.labelY != null ? opts.labelY : Math.min(y1, y2) - 5;
-      ctx.fillText(cleanLabel, lx, ly);
-    }
-    ctx.restore();
-  }
-
-  function drawCurvedSpinArc(ctx, cx, cy, r, startAng, ccw, color, label) {
-    ctx.save();
-    ctx.strokeStyle = color || INK.emerald;
-    ctx.fillStyle = color || INK.emerald;
-    ctx.lineWidth = 2.2;
-    var span = Math.PI * 0.62;
-    var endAng = ccw ? startAng - span : startAng + span;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, startAng, endAng, ccw);
-    ctx.stroke();
-    var ex = cx + r * Math.cos(endAng);
-    var ey = cy + r * Math.sin(endAng);
-    var tanAng = endAng + (ccw ? -Math.PI / 2 : Math.PI / 2);
-    var head = 7.5;
-    ctx.beginPath();
-    ctx.moveTo(ex, ey);
-    ctx.lineTo(ex - head * Math.cos(tanAng - 0.45), ey - head * Math.sin(tanAng - 0.45));
-    ctx.lineTo(ex - head * Math.cos(tanAng + 0.45), ey - head * Math.sin(tanAng + 0.45));
+    ctx.lineTo(x2 - head * ux - head * 0.45 * uy, y2 - head * uy + head * 0.45 * ux);
+    ctx.lineTo(x2 - head * ux + head * 0.45 * uy, y2 - head * uy - head * 0.45 * ux);
     ctx.closePath();
     ctx.fill();
     if (label) {
-      var mid = (startAng + endAng) / 2;
-      ctx.font = '800 11px "JetBrains Mono", monospace';
+      ctx.font = opts.font || '800 10.5px Inter, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(formatPhysicsText(label), cx + (r + 14) * Math.cos(mid), cy + (r + 14) * Math.sin(mid));
+      var rawLx = opts.labelX != null ? opts.labelX : (x1 + dx * 0.55 - uy * 12);
+      var rawLy = opts.labelY != null ? opts.labelY : (y1 + dy * 0.55 + ux * 12);
+      var lx = clamp(rawLx, 26, W - 26);
+      var ly = clamp(rawLy, 14, H - 12);
+      ctx.fillText(formatPhysicsText(label), lx, ly);
     }
     ctx.restore();
   }
 
-  function drawPivotDot(ctx, x, y, r, label) {
+  function drawCurvedSpinArc(ctx, cx, cy, r, startAngle, ccw, color, label, W, H) {
+    W = W || 760;
+    H = H || 350;
+    var sweep = ccw ? -Math.PI * 0.45 : Math.PI * 0.45;
+    var endAngle = startAngle + sweep;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2.1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, startAngle, endAngle, ccw);
+    ctx.stroke();
+    var ex = cx + r * Math.cos(endAngle);
+    var ey = cy + r * Math.sin(endAngle);
+    var tx = ccw ? Math.sin(endAngle) : -Math.sin(endAngle);
+    var ty = ccw ? -Math.cos(endAngle) : Math.cos(endAngle);
+    ctx.beginPath();
+    ctx.moveTo(ex, ey);
+    ctx.lineTo(ex - 7 * tx - 3.8 * ty, ey - 7 * ty + 3.8 * tx);
+    ctx.lineTo(ex - 7 * tx + 3.8 * ty, ey - 7 * ty - 3.8 * tx);
+    ctx.closePath();
+    ctx.fill();
+    if (label) {
+      var midA = startAngle + sweep * 0.5;
+      var lx = clamp(cx + (r + 12) * Math.cos(midA), 26, W - 26);
+      var ly = clamp(cy + (r + 12) * Math.sin(midA), 14, H - 12);
+      ctx.font = '800 10.5px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(formatPhysicsText(label), lx, ly);
+    }
+    ctx.restore();
+  }
+
+  function drawPivotDot(ctx, x, y, r) {
     ctx.save();
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = INK.ink;
     ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.arc(x, y, r || 6, 0, Math.PI * 2);
+    ctx.arc(x, y, r || 5.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = INK.ink;
     ctx.beginPath();
-    ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+    ctx.arc(x, y, 2.1, 0, Math.PI * 2);
     ctx.fill();
-    if (label) {
-      ctx.font = '800 10px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(formatPhysicsText(label), x, y - (r || 6) - 6);
-    }
     ctx.restore();
   }
 
   function drawSpring(ctx, x1, y1, x2, y2, coils, amp, color) {
-    coils = coils || 7;
-    amp = amp || 7;
-    var dx = x2 - x1, dy = y2 - y1;
-    var len = Math.hypot(dx, dy);
-    if (len < 6) return;
-    var ux = dx / len, uy = dy / len;
-    var nx = -uy, ny = ux;
+    var dx = x2 - x1;
+    var dy = y2 - y1;
+    var len = Math.hypot(dx, dy) || 1;
+    var ux = dx / len;
+    var uy = dy / len;
+    var nx = -uy;
+    var ny = ux;
     ctx.save();
     ctx.strokeStyle = color || INK.ochre;
     ctx.lineWidth = 2.1;
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    var pad = Math.min(8, len * 0.14);
     ctx.moveTo(x1, y1);
-    ctx.lineTo(x1 + ux * pad, y1 + uy * pad);
-    var segs = coils * 2;
-    for (var i = 1; i < segs; i++) {
-      var d = lerp(pad, len - pad, i / segs);
-      var off = (i % 2 === 1 ? -amp : amp);
-      ctx.lineTo(x1 + ux * d + nx * off, y1 + uy * d + ny * off);
+    var lead = Math.min(10, len * 0.16);
+    ctx.lineTo(x1 + ux * lead, y1 + uy * lead);
+    var usable = Math.max(8, len - 2 * lead);
+    for (var i = 0; i < coils; i++) {
+      var frac1 = (i + 0.25) / coils;
+      var frac2 = (i + 0.75) / coils;
+      var sign = i % 2 === 0 ? 1 : -1;
+      ctx.lineTo(x1 + ux * (lead + frac1 * usable) + nx * amp * sign, y1 + uy * (lead + frac1 * usable) + ny * amp * sign);
+      ctx.lineTo(x1 + ux * (lead + frac2 * usable) - nx * amp * sign, y1 + uy * (lead + frac2 * usable) - ny * amp * sign);
     }
-    ctx.lineTo(x1 + ux * (len - pad), y1 + uy * (len - pad));
+    ctx.lineTo(x2 - ux * lead, y2 - uy * lead);
     ctx.lineTo(x2, y2);
     ctx.stroke();
     ctx.restore();
   }
 
-  function drawCMMarker(ctx, x, y, label) {
+  function drawStageBadge(ctx, W, state) {
+    var isOut = state && state.mode === 'outcome';
+    var pillText = isOut ? 'INTERACTIVE SIM' : 'EXPLORE PARAMETERS';
     ctx.save();
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = INK.emerald;
-    ctx.lineWidth = 2.1;
-    ctx.beginPath();
-    ctx.arc(x, y, 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(x - 9, y);
-    ctx.lineTo(x + 9, y);
-    ctx.moveTo(x, y - 9);
-    ctx.lineTo(x, y + 9);
-    ctx.stroke();
-    ctx.fillStyle = INK.emerald;
-    ctx.font = '800 10px "JetBrains Mono", monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(formatPhysicsText(label || 'CM'), x, y + 17);
-    ctx.restore();
-  }
-
-  function drawPredictionOverlay(ctx, W, t, freezeT, isOutcomeMode) {
-    ctx.save();
-    var pillText = isOutcomeMode
-      ? (t < freezeT ? 'STAGE: SETUP' : (Math.abs(t - freezeT) < 0.06 ? 'STAGE: ACTION' : 'STAGE: OUTCOME'))
-      : 'SETUP PREVIEW — ANSWER QUESTION TO UNLOCK FULL SIM';
-    var pillBg = isOutcomeMode ? 'rgba(15, 23, 42, 0.86)' : 'rgba(217, 142, 4, 0.16)';
-    var pillBorder = isOutcomeMode ? '#334155' : INK.ochre;
-    var pillColor = isOutcomeMode ? '#f8fafc' : '#92400e';
-    ctx.font = '800 10.5px Inter, system-ui, sans-serif';
-    var tw = ctx.measureText(pillText).width + 22;
+    ctx.font = '800 10px Inter, system-ui, sans-serif';
+    var tw = Math.max(96, ctx.measureText(pillText).width + 20);
     var px = W - tw - 12;
-    var py = 12;
-    ctx.fillStyle = pillBg;
-    ctx.strokeStyle = pillBorder;
-    ctx.lineWidth = 1.4;
-    roundRect(ctx, px, py, tw, 25, 12.5);
+    var py = 10;
+    roundRect(ctx, px, py, tw, 22, 11);
+    ctx.fillStyle = isOut ? 'rgba(11, 135, 112, 0.92)' : 'rgba(180, 83, 9, 0.92)';
     ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = pillColor;
+    ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(pillText, px + tw / 2, py + 13);
+    ctx.fillText(pillText, px + tw / 2, py + 11.5);
     ctx.restore();
   }
 
@@ -311,353 +299,280 @@
     });
   }
 
-  // Strictly suppressed in Setup mode so unlearned formulas NEVER leak!
-  function drawReadoutHUD(ctx, lines, x, y, state, scene) {
+  // Strictly suppressed in 'setup' (Explore Concept) mode so unlearned formulas NEVER leak!
+  function drawReadoutHUD(ctx, lines, x, y, state, scene, W, H) {
     if (!state || state.mode !== 'outcome') return;
     var formatted = filterHudForTopic(scene, lines);
     if (!formatted.length) return;
+    W = W || 760;
+    H = H || 350;
     ctx.save();
-    ctx.font = '700 11px "JetBrains Mono", monospace';
-    var maxW = 148;
+    ctx.font = '700 10.5px "JetBrains Mono", monospace';
+    var maxW = 140;
     formatted.forEach(function (l) {
-      maxW = Math.max(maxW, ctx.measureText(l.text).width + 22);
+      maxW = Math.max(maxW, ctx.measureText(l.text).width + 18);
     });
-    var h = formatted.length * 18 + 14;
+    maxW = Math.min(maxW, W - x - 14);
+    var rowH = 15.5;
+    var h = formatted.length * rowH + 10;
+    var boxX = clamp(x, 8, W - maxW - 8);
+    var boxY = clamp(y, 8, H - h - 8);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.93)';
     ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 1.3;
-    roundRect(ctx, x, y, maxW, h, 8);
+    ctx.lineWidth = 1.2;
+    roundRect(ctx, boxX, boxY, maxW, h, 7);
     ctx.fill();
     ctx.stroke();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     formatted.forEach(function (l, idx) {
       ctx.fillStyle = l.color || INK.ink;
-      ctx.fillText(l.text, x + 10, y + 16 + idx * 18);
+      ctx.fillText(l.text, boxX + 9, boxY + 12 + idx * rowH);
     });
     ctx.restore();
   }
 
-  function drawMiniGraph(ctx, x, y, w, h, title, yLabel, xLabel, seriesFn, progress, color, extraSeriesFn, extraColor) {
+  // ============================================================================
+  // LAB RENDERERS (All 6 Real-Physics Interactive Parameter Sandboxes)
+  // ============================================================================
+
+  // LAB 1: Spinning Disk & v = ωr Kinematics Explorer
+  function renderDiskKinematics(ctx, W, H, scene, simTime, state) {
+    drawPaperGrid(ctx, W, H);
+    drawStageBadge(ctx, W, state);
+    var p = state.params || {};
+    var isOut = state.mode === 'outcome';
+    var w0 = Number(p.w0 != null ? p.w0 : 2.0);
+    var alpha = Number(p.alpha != null ? p.alpha : 1.0);
+    var rFrac = clamp(Number(p.rFrac != null ? p.rFrac : 0.75), 0.25, 0.95);
+    var u = clamp(simTime, 0, MAX_SIM_TIME);
+
+    var omega = w0 + alpha * u;
+    var theta = w0 * u + 0.5 * alpha * u * u;
+
+    var R = Math.min(H * 0.255, W * 0.135);
+    var cx = W * 0.235;
+    var cy = H * 0.565;
+
     ctx.save();
-    ctx.fillStyle = 'rgba(255,255,255,0.95)';
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 1.3;
-    roundRect(ctx, x, y, w, h, 8);
+    ctx.fillStyle = INK.blueFill;
+    ctx.strokeStyle = INK.ink;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    var px0 = x + 30, py0 = y + h - 22, gxW = w - 42, gyH = h - 42;
-    ctx.strokeStyle = INK.ink;
+    // Spokes
+    ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 1.4;
+    for (var s = 0; s < 6; s++) {
+      var sa = theta + (s * Math.PI) / 3;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + R * Math.cos(sa), cy + R * Math.sin(sa));
+      ctx.stroke();
+    }
+    // Primary reference spoke
+    ctx.strokeStyle = INK.ink;
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
-    ctx.moveTo(px0, y + 20);
-    ctx.lineTo(px0, py0);
-    ctx.lineTo(px0 + gxW, py0);
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + R * Math.cos(theta), cy + R * Math.sin(theta));
     ctx.stroke();
 
+    // Fixed reference point A (0.38 R) vs adjustable point P (rFrac * R)
+    var rA = R * 0.38;
+    var ax = cx + rA * Math.cos(theta);
+    var ay = cy + rA * Math.sin(theta);
+    ctx.fillStyle = INK.ochre;
+    ctx.beginPath();
+    ctx.arc(ax, ay, 4.2, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = INK.ink;
-    ctx.font = '800 10px "JetBrains Mono", monospace';
+    ctx.font = '800 10px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('A', clamp(ax, 18, W - 18), clamp(ay - 10, 14, H - 10));
+
+    var rP = R * rFrac;
+    var px = cx + rP * Math.cos(theta);
+    var py = cy + rP * Math.sin(theta);
+    ctx.fillStyle = INK.red;
+    ctx.beginPath();
+    ctx.arc(px, py, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = INK.ink;
+    ctx.fillText('P', clamp(px + Math.cos(theta) * 12, 18, W - 18), clamp(py + Math.sin(theta) * 12, 14, H - 10));
+
+    drawPivotDot(ctx, cx, cy, 5);
+
+    // Strictly bounded vectors on Point P
+    if (state.showVectors) {
+      var vMax = Math.min(28, R * 0.38);
+      if (Math.abs(omega) > 0.08) {
+        var vSign = omega >= 0 ? 1 : -1;
+        var vLen = clamp(Math.abs(omega) * rFrac * 5.2, 10, vMax);
+        var vx = -Math.sin(theta) * vSign * vLen;
+        var vy = Math.cos(theta) * vSign * vLen;
+        drawArrow(ctx, px, py, px + vx, py + vy, INK.blue, isOut ? 'v = ωr' : 'v', { head: 6.5, W: W, H: H });
+      }
+      if (Math.abs(omega) > 0.25) {
+        var acLen = clamp(omega * omega * rFrac * 1.1, 8, vMax * 0.9);
+        var acx = -Math.cos(theta) * acLen;
+        var acy = -Math.sin(theta) * acLen;
+        drawArrow(ctx, px, py, px + acx, py + acy, INK.red, isOut ? 'a_c' : 'a_c', { head: 6.5, W: W, H: H });
+      }
+      if (Math.abs(alpha) > 0.08) {
+        var aSign = alpha >= 0 ? 1 : -1;
+        var atLen = clamp(Math.abs(alpha) * rFrac * 9.5, 9, vMax * 0.85);
+        var atx = -Math.sin(theta) * aSign * atLen;
+        var aty = Math.cos(theta) * aSign * atLen;
+        drawArrow(ctx, px, py, px + atx, py + aty, INK.ochre, 'a_t', { head: 6, width: 1.8, W: W, H: H });
+      }
+    }
+
+    if (Math.abs(omega) > 0.1) {
+      drawCurvedSpinArc(ctx, cx, cy, R + 11, -Math.PI * 0.65, omega < 0, INK.emerald, isOut ? ('ω=' + omega.toFixed(1)) : 'ω', W, H);
+    }
+    ctx.restore();
+
+    // Right Panel: Synchronized ω(t) graph box strictly inside bounds
+    var gx = Math.round(W * 0.50);
+    var gw = W - gx - 18;
+    var gy = 48;
+    var gh = H - gy - 26;
+    ctx.save();
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.4;
+    roundRect(ctx, gx, gy, gw, gh, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    var padL = gx + 36;
+    var padR = gx + gw - 16;
+    var padT = gy + 24;
+    var padB = gy + gh - 22;
+    var zeroY = lerp(padT, padB, 0.5);
+    var wScale = 8.0; // maps [-8..+8] rad/s cleanly into [padT..padB]
+    function yForW(wv) {
+      return clamp(zeroY - (wv / wScale) * ((padB - padT) * 0.48), padT, padB);
+    }
+
+    // Zero axis + Time axis
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(padL, padT);
+    ctx.lineTo(padL, padB);
+    ctx.moveTo(padL, zeroY);
+    ctx.lineTo(padR, zeroY);
+    ctx.stroke();
+
+    // Shaded area under ω(t) up to simTime
+    var endX = lerp(padL, padR, u / MAX_SIM_TIME);
+    ctx.fillStyle = 'rgba(47, 125, 225, 0.14)';
+    ctx.beginPath();
+    ctx.moveTo(padL, zeroY);
+    ctx.lineTo(padL, yForW(w0));
+    ctx.lineTo(endX, yForW(omega));
+    ctx.lineTo(endX, zeroY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Full line + active segment
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(padL, yForW(w0));
+    ctx.lineTo(padR, yForW(w0 + alpha * MAX_SIM_TIME));
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.strokeStyle = INK.blue;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(padL, yForW(w0));
+    ctx.lineTo(endX, yForW(omega));
+    ctx.stroke();
+
+    ctx.fillStyle = INK.red;
+    ctx.beginPath();
+    ctx.arc(endX, yForW(omega), 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = INK.ink;
+    ctx.font = '800 10.5px Inter, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(formatPhysicsText(title), x + 10, y + 12);
+    ctx.fillText(isOut ? 'ω(t) Slope = α, Area = Δθ' : 'Live Angular Velocity vs. Time', gx + 12, gy + 14);
     ctx.font = '700 9.5px "JetBrains Mono", monospace';
     ctx.fillStyle = INK.inkSoft;
-    ctx.fillText(formatPhysicsText(yLabel), x + 6, y + 26);
+    ctx.fillText('0', padL - 12, zeroY + 3);
     ctx.textAlign = 'right';
-    ctx.fillText(formatPhysicsText(xLabel), px0 + gxW, py0 + 13);
-
-    function plotFn(fn, col, dash) {
-      if (!fn) return;
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 2.2;
-      if (dash) ctx.setLineDash([4, 3]);
-      ctx.beginPath();
-      var steps = 36;
-      var maxS = Math.max(1, Math.round(steps * clamp(progress, 0.05, 1)));
-      for (var i = 0; i <= maxS; i++) {
-        var u = i / steps;
-        var val = clamp(fn(u), 0, 1);
-        var sx = px0 + u * gxW;
-        var sy = py0 - val * gyH;
-        if (i === 0) ctx.moveTo(sx, sy);
-        else ctx.lineTo(sx, sy);
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-    plotFn(seriesFn, color || INK.blue, false);
-    if (extraSeriesFn) plotFn(extraSeriesFn, extraColor || INK.red, true);
+    ctx.fillText('t (s)', padR, padB + 13);
     ctx.restore();
+
+    var vLive = (omega * rFrac).toFixed(2);
+    var acLive = (omega * omega * rFrac).toFixed(1);
+    var dynHud = [
+      { text: 'ω(t) = ' + omega.toFixed(2) + ' rad/s | α = ' + alpha.toFixed(2) + ' rad/s²', color: INK.blue },
+      { text: 'At P (r=' + rFrac.toFixed(2) + 'R): v = ω·r = ' + vLive + ' | a_c = ω²·r = ' + acLive, color: INK.emerald }
+    ];
+    drawReadoutHUD(ctx, scene.hudLines || dynHud, 12, 10, state, scene, W, H);
   }
 
-  // =========================================================================
-  // TEMPLATE 1: SPINNING_DISK_POINTS
-  // =========================================================================
-  function renderSpinningDiskPoints(ctx, W, H, scene, t, state) {
+  // LAB 2: Coupled Motion Lab (Belt, Meshed Gears, Rolling Ramp)
+  function renderCoupledMotion(ctx, W, H, scene, simTime, state) {
     drawPaperGrid(ctx, W, H);
-    var vIdx = state.variantIndex || 0;
-    var vCfg = (scene.variants && scene.variants[vIdx]) ? scene.variants[vIdx] : scene;
-    var freezeT = scene.freezeT != null ? scene.freezeT : 0.36;
+    drawStageBadge(ctx, W, state);
+    var p = state.params || {};
     var isOut = state.mode === 'outcome';
-    var rawGraph = vCfg.graphType || scene.graphType;
-    var graphIsOutcomeOnly = Boolean(vCfg.graphOutcomeOnly || scene.graphOutcomeOnly);
-    var hasGraph = Boolean(rawGraph) && (!graphIsOutcomeOnly || isOut);
-    var cx = hasGraph ? W * 0.34 : W * 0.5;
-    var cy = H * 0.53;
-    var R = vCfg.radius || scene.radius || 100;
-    var subMode = vCfg.subMode || scene.subMode || 'disk';
+    var subMode = p.subMode || scene.defaultMode || 'belt';
+    var u = clamp(simTime, 0, MAX_SIM_TIME);
 
-    var dir = (vCfg.dir != null ? vCfg.dir : (scene.dir != null ? scene.dir : 1));
-    var alphaMode = vCfg.alphaMode || scene.alphaMode || 'accel';
-    var omega = 0, theta = 0, alphaNorm = 0;
+    if (subMode === 'belt' || subMode === 'gears') {
+      var ratio = clamp(Number(p.ratio != null ? p.ratio : 1.75), 0.5, 2.0);
+      var Rmax = Math.min(H * 0.21, W * 0.11);
+      var r1 = ratio >= 1 ? Rmax : Math.max(22, Rmax * ratio);
+      var r2 = ratio >= 1 ? Math.max(22, Rmax / ratio) : Rmax;
 
-    if (alphaMode === 'const') {
-      omega = 1.0 * dir;
-      theta = -t * 5.0 * dir;
-      alphaNorm = 0;
-    } else if (alphaMode === 'decel') {
-      omega = (1.15 - t * 1.1) * dir;
-      theta = -(1.15 * t - 0.55 * t * t) * 5.0 * dir;
-      alphaNorm = -0.9 * dir;
-    } else if (alphaMode === 'curve') {
-      var u = easeInOut(t);
-      omega = (0.3 + 1.0 * Math.sqrt(t)) * dir;
-      theta = -(u * 5.5) * dir;
-      alphaNorm = 0.65 * (1 - 0.6 * t) * dir;
-    } else if (alphaMode === 'drop') {
-      if (t <= freezeT) {
-        omega = 1.15;
-        theta = -t * 6.0;
+      var cy = H * 0.56;
+      var cx1, cx2;
+      if (subMode === 'gears') {
+        var totalSpan = 2 * (r1 + r2) + 2;
+        cx1 = (W - totalSpan) / 2 + r1;
+        cx2 = cx1 + r1 + r2 + 2;
       } else {
-        omega = 0.72;
-        theta = -(freezeT * 6.0 + (t - freezeT) * 3.75);
-      }
-    } else {
-      omega = (0.15 + t * 1.15) * dir;
-      theta = -(0.15 * t + 0.5 * t * t * 5.8) * dir;
-      alphaNorm = 0.9 * dir;
-    }
-
-    if (subMode === 'cone') {
-      ctx.save();
-      ctx.strokeStyle = INK.track;
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - 115);
-      ctx.lineTo(cx, cy + 115);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.fillStyle = INK.blueFill;
-      ctx.strokeStyle = INK.ink;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(cx - 86, cy + 75);
-      ctx.lineTo(cx, cy - 82);
-      ctx.lineTo(cx + 86, cy + 75);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 75, 86, 18, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      var frac = t <= freezeT ? 0 : easeInOut((t - freezeT) / (1 - freezeT));
-      var ix = lerp(cx + 30, cx + 68, frac);
-      var iy = lerp(cy - 22, cy + 44, frac);
-      ctx.fillStyle = INK.red;
-      ctx.beginPath();
-      ctx.arc(ix, iy, 6.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.font = '800 11px "JetBrains Mono", monospace';
-      ctx.fillText('Insect', ix + 18, iy);
-      ctx.fillStyle = INK.inkSoft;
-      ctx.fillText('Pt A', cx + 38, cy - 28);
-      ctx.fillText('Pt B', cx + 78, cy + 46);
-      drawCurvedSpinArc(ctx, cx, cy - 92, 24, -Math.PI * 0.85, true, INK.emerald, 'ω = const');
-      ctx.restore();
-    } else {
-      var layers = vCfg.layers || scene.layers || [{ r: R, fill: INK.blueFill }];
-      if (vCfg.isHex) {
-        ctx.save();
-        ctx.fillStyle = INK.blueFill;
-        ctx.strokeStyle = INK.ink;
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        for (var k = 0; k < 6; k++) {
-          var aHex = theta + (k * Math.PI) / 3;
-          var hx = cx + R * Math.cos(aHex);
-          var hy = cy + R * Math.sin(aHex);
-          if (k === 0) ctx.moveTo(hx, hy);
-          else ctx.lineTo(hx, hy);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-      } else {
-        layers.slice().sort(function (a, b) { return b.r - a.r; }).forEach(function (ly) {
-          ctx.save();
-          ctx.fillStyle = ly.fill || INK.blueFill;
-          ctx.strokeStyle = INK.ink;
-          ctx.lineWidth = 2.1;
-          ctx.beginPath();
-          ctx.arc(cx, cy, ly.r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.strokeStyle = 'rgba(22,27,38,0.28)';
-          ctx.setLineDash([4, 4]);
-          ctx.beginPath();
-          ctx.moveTo(cx, cy);
-          ctx.lineTo(cx + ly.r * Math.cos(theta), cy + ly.r * Math.sin(theta));
-          ctx.stroke();
-          ctx.restore();
-        });
+        cx1 = W * 0.30;
+        cx2 = W * 0.70;
       }
 
-      if (subMode === 'axle_pull') {
-        var rAx = vCfg.axleR || 32;
-        ctx.save();
-        ctx.fillStyle = '#cbd5e1';
-        ctx.strokeStyle = INK.ink;
-        ctx.beginPath();
-        ctx.arc(cx, cy, rAx, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        var pullX = lerp(cx + rAx + 55, cx + rAx + 125, t);
-        ctx.strokeStyle = INK.ink;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy - rAx);
-        ctx.lineTo(pullX, cy - rAx);
-        ctx.stroke();
-        drawArrow(ctx, pullX, cy - rAx, pullX + 42, cy - rAx, INK.red, isOut ? (vCfg.pullLabel || 'v_string') : 'v_pull', { labelY: cy - rAx - 10 });
-        ctx.restore();
-      }
+      var w1 = 2.2;
+      var w2 = (r1 / r2) * w1;
+      var th1 = -u * w1;
+      var th2 = subMode === 'gears' ? (u * w2) : (-u * w2);
 
-      if (subMode === 'clay_drop') {
-        var clayY = t <= freezeT ? lerp(cy - 115, cy - 16, t / freezeT) : cy - 16;
-        var clayR = R * 0.65;
-        var clayAng = t <= freezeT ? 0 : theta + 0.5;
-        var clX = t <= freezeT ? cx + clayR : cx + clayR * Math.cos(clayAng);
-        var clY = t <= freezeT ? clayY : cy + clayR * Math.sin(clayAng);
-        ctx.save();
-        ctx.fillStyle = INK.ochreFill;
-        ctx.strokeStyle = INK.ochre;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(clX, clY, 10, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = INK.ink;
-        ctx.font = '800 10px "JetBrains Mono", monospace';
-        ctx.fillText('Clay M', clX + 16, clY - 6);
-        ctx.restore();
-      }
-
-      var forces = vCfg.forces || scene.forces || [];
-      forces.forEach(function (f) {
-        var baseAng = f.fixed ? (f.angDeg * Math.PI / 180) : (theta + f.angDeg * Math.PI / 180);
-        var fr = f.r != null ? f.r : R;
-        var fx = cx + fr * Math.cos(baseAng);
-        var fy = cy + fr * Math.sin(baseAng);
-        var fAng = f.fixed ? (f.forceDeg * Math.PI / 180) : (theta + f.forceDeg * Math.PI / 180);
-        var fLen = clamp((f.mag || 1) * 42, 24, 78);
-        drawArrow(ctx, fx, fy, fx + fLen * Math.cos(fAng), fy + fLen * Math.sin(fAng), f.color || INK.red, f.label || 'F', {});
-      });
-
-      var pts = vCfg.pts || scene.pts || [];
-      pts.forEach(function (p, idx) {
-        var ang = theta + (p.offsetAng || 0);
-        var px = cx + p.r * Math.cos(ang);
-        var py = cy + p.r * Math.sin(ang);
-        var col = idx === 0 ? INK.blue : INK.red;
-        ctx.save();
-        ctx.fillStyle = col;
-        ctx.strokeStyle = INK.ink;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.arc(px, py, 6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = col;
-        ctx.font = '800 11px "JetBrains Mono", monospace';
-        ctx.fillText(formatPhysicsText(p.label || ('P' + (idx + 1))), px + 11 * Math.cos(ang + 0.4), py + 11 * Math.sin(ang + 0.4));
-        ctx.restore();
-
-        if ((isOut || state.showCM) && Math.abs(omega) > 0.05) {
-          var vMag = clamp((p.r / R) * Math.abs(omega) * 44, 14, 62);
-          var tanDir = omega > 0 ? ang - Math.PI / 2 : ang + Math.PI / 2;
-          drawArrow(ctx, px, py, px + vMag * Math.cos(tanDir), py + vMag * Math.sin(tanDir), col, 'v_' + (p.label || idx), { head: 6.5 });
-          if (vCfg.showAccel && isOut && Math.abs(alphaNorm) > 0.05) {
-            var acMag = clamp((p.r / R) * omega * omega * 28, 10, 44);
-            drawArrow(ctx, px, py, px - acMag * Math.cos(ang), py - acMag * Math.sin(ang), INK.purple, 'a_c', { head: 6, width: 1.8 });
-          }
-        }
-      });
-
-      drawPivotDot(ctx, cx, cy, 6);
-      if (Math.abs(omega) > 0.08) {
-        drawCurvedSpinArc(ctx, cx, cy, R + 16, -Math.PI * 0.75, omega > 0, INK.emerald, vCfg.omegaLabel || 'ω');
-      }
-    }
-
-    if (hasGraph) {
-      var gt = rawGraph;
-      var fn = function (u) {
-        if (gt === 'omega_decel') return 0.9 - 0.85 * u;
-        if (gt === 'omega_curve') return Math.sqrt(u);
-        if (gt === 'torque_pulse') return Math.exp(-Math.pow((u - 0.5) * 4.5, 2));
-        return 0.1 + 0.8 * u;
-      };
-      var gTitle = isOut ? (vCfg.graphTitle || 'ω(t) Graph') : (vCfg.setupGraphTitle || 'Given Graph');
-      drawMiniGraph(ctx, W - 240, 56, 222, 165, gTitle, gt === 'torque_pulse' ? 'τ' : 'ω', 't', fn, isOut ? t : 1, INK.blue);
-    }
-
-    drawReadoutHUD(ctx, vCfg.hudLines || scene.hudLines, 14, 12, state, scene);
-    drawPredictionOverlay(ctx, W, t, freezeT, isOut);
-  }
-
-  // =========================================================================
-  // TEMPLATE 2: BELT_GEARS_ROLLING (Exact Ramp Tangent + Exact Belt Tangent!)
-  // =========================================================================
-  function renderBeltGearsRolling(ctx, W, H, scene, t, state) {
-    drawPaperGrid(ctx, W, H);
-    var vIdx = state.variantIndex || 0;
-    var vCfg = (scene.variants && scene.variants[vIdx]) ? scene.variants[vIdx] : scene;
-    var subtype = vCfg.subtype || scene.subtype || 'belt';
-    var freezeT = scene.freezeT != null ? scene.freezeT : 0.36;
-    var isOut = state.mode === 'outcome';
-    var groundY = H - 70;
-
-    if (subtype === 'belt' || subtype === 'gears') {
-      var r1 = vCfg.r1 || 72;
-      var r2 = vCfg.r2 || 36;
-      var cx1 = W * 0.32, cx2 = subtype === 'gears' ? cx1 + r1 + r2 + 1 : W * 0.68;
-      var cy = H * 0.54;
-      var th1 = -t * 6.0;
-      var th2 = subtype === 'gears' ? (t * 6.0 * (r1 / r2)) : (-t * 6.0 * (r1 / r2));
-
-      if (subtype === 'belt') {
-        var sinAlpha = clamp((r1 - r2) / (cx2 - cx1), -0.95, 0.95);
-        var alphaT = Math.asin(sinAlpha);
-        var aTop = -Math.PI / 2 + alphaT;
-        var aBot = Math.PI / 2 - alphaT;
+      if (subMode === 'belt') {
+        var sinA = clamp((r1 - r2) / (cx2 - cx1), -0.95, 0.95);
+        var aT = Math.asin(sinA);
+        var aTop = -Math.PI / 2 + aT;
+        var aBot = Math.PI / 2 - aT;
         var t1x1 = cx1 + r1 * Math.cos(aTop), t1y1 = cy + r1 * Math.sin(aTop);
         var t2x1 = cx2 + r2 * Math.cos(aTop), t2y1 = cy + r2 * Math.sin(aTop);
         var t1x2 = cx1 + r1 * Math.cos(aBot), t1y2 = cy + r1 * Math.sin(aBot);
         var t2x2 = cx2 + r2 * Math.cos(aBot), t2y2 = cy + r2 * Math.sin(aBot);
         ctx.save();
         ctx.strokeStyle = INK.ink;
-        ctx.lineWidth = 3.0;
+        ctx.lineWidth = 2.8;
         ctx.beginPath();
         ctx.moveTo(t1x1, t1y1);
         ctx.lineTo(t2x1, t2y1);
         ctx.moveTo(t1x2, t1y2);
         ctx.lineTo(t2x2, t2y2);
         ctx.stroke();
-        var beadU = (t * 2.2) % 1;
+
+        var beadU = (u * w1 * r1 / 140) % 1;
         ctx.fillStyle = INK.ochre;
         ctx.beginPath();
         ctx.arc(lerp(t1x2, t2x2, beadU), lerp(t1y2, t2y2, beadU), 4.5, 0, Math.PI * 2);
@@ -665,8 +580,10 @@
         ctx.restore();
       }
 
-      [{ x: cx1, r: r1, th: th1, col: INK.blueFill, lbl: vCfg.lbl1 || 'Wheel 1 (2R)' },
-       { x: cx2, r: r2, th: th2, col: INK.redFill, lbl: vCfg.lbl2 || 'Wheel 2 (R)' }].forEach(function (w, idx) {
+      [
+        { x: cx1, r: r1, th: th1, col: INK.blueFill, accent: INK.blue, lbl: 'Wheel 1 (R₁)', ccw: true, sym: 'ω₁' },
+        { x: cx2, r: r2, th: th2, col: INK.redFill, accent: INK.red, lbl: 'Wheel 2 (R₂)', ccw: subMode === 'belt', sym: 'ω₂' }
+      ].forEach(function (w) {
         ctx.save();
         ctx.fillStyle = w.col;
         ctx.strokeStyle = INK.ink;
@@ -675,34 +592,60 @@
         ctx.arc(w.x, cy, w.r, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        if (subMode === 'gears') {
+          var teeth = Math.max(8, Math.round(w.r * 0.28));
+          for (var g = 0; g < teeth; g++) {
+            var ga = w.th + (g * Math.PI * 2) / teeth;
+            ctx.beginPath();
+            ctx.moveTo(w.x + (w.r - 2) * Math.cos(ga), cy + (w.r - 2) * Math.sin(ga));
+            ctx.lineTo(w.x + (w.r + 4) * Math.cos(ga), cy + (w.r + 4) * Math.sin(ga));
+            ctx.stroke();
+          }
+        }
         for (var s = 0; s < 4; s++) {
-          var a = w.th + (s * Math.PI) / 2;
+          var sa = w.th + (s * Math.PI) / 2;
           ctx.beginPath();
           ctx.moveTo(w.x, cy);
-          ctx.lineTo(w.x + w.r * Math.cos(a), cy + w.r * Math.sin(a));
+          ctx.lineTo(w.x + w.r * Math.cos(sa), cy + w.r * Math.sin(sa));
           ctx.stroke();
         }
-        drawPivotDot(ctx, w.x, cy, 5);
+        drawPivotDot(ctx, w.x, cy, 4.5);
         ctx.fillStyle = INK.ink;
-        ctx.font = '800 11px "JetBrains Mono", monospace';
+        ctx.font = '800 10.5px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(formatPhysicsText(w.lbl), w.x, cy + Math.max(r1, r2) + 22);
-        drawCurvedSpinArc(ctx, w.x, cy, w.r + 14, -Math.PI * 0.7, subtype === 'belt' || idx === 0, idx === 0 ? INK.blue : INK.red, idx === 0 ? 'ω₁' : 'ω₂');
+        ctx.fillText(formatPhysicsText(w.lbl), clamp(w.x, 45, W - 45), clamp(cy + Rmax + 22, 16, H - 10));
+        drawCurvedSpinArc(ctx, w.x, cy, w.r + 11, -Math.PI * 0.72, w.ccw, w.accent, w.sym, W, H);
         ctx.restore();
       });
 
-      drawReadoutHUD(ctx, vCfg.hudLines || scene.hudLines, 14, 12, state, scene);
-    } else if (subtype === 'ramp_ball') {
-      var xStart = 90, yTop = 120, xEnd = W - 90, yEnd = groundY;
+      var ratioText = (r1 / r2).toFixed(2);
+      var beltHud = [
+        { text: 'Non-slip coupling: v_rim,1 = v_rim,2 ⇒ R₁·ω₁ = R₂·ω₂', color: INK.emerald },
+        { text: 'Ratio R₁/R₂ = ' + ratioText + ' ⇒ ω₂ / ω₁ = ' + ratioText, color: INK.blue }
+      ];
+      drawReadoutHUD(ctx, (scene && scene.hudLines) || beltHud, 12, 10, state, scene, W, H);
+    } else {
+      // Rolling without slipping on auto-fitted incline ramp
+      var inclineDeg = clamp(Number(p.inclineDeg != null ? p.inclineDeg : 20), 12, 32);
+      var rollShape = p.rollShape || 'sphere';
+      var cInertia = rollShape === 'hoop' ? 1.0 : (rollShape === 'disk' ? 0.5 : 0.4);
+      var thetaRad = (inclineDeg * Math.PI) / 180;
+      var yEnd = H - 24;
+      var maxRise = yEnd - 86;
+      var rampRun = Math.min(W * 0.72, maxRise / Math.tan(thetaRad));
+      var xStart = Math.round((W - rampRun) / 2);
+      var xEnd = Math.round(xStart + rampRun);
+      var yTop = yEnd - Math.tan(thetaRad) * (xEnd - xStart);
+
       var rdx = xEnd - xStart, rdy = yEnd - yTop;
       var rLen = Math.hypot(rdx, rdy);
       var tx = rdx / rLen, ty = rdy / rLen;
       var nx = ty, ny = -tx;
-      var rad = 22;
+      var rad = Math.min(18, H * 0.06);
 
       ctx.save();
       ctx.strokeStyle = INK.ink;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.moveTo(xStart, yTop);
       ctx.lineTo(xEnd, yEnd);
@@ -711,255 +654,563 @@
       ctx.fillStyle = INK.trackFill;
       ctx.fill();
       ctx.stroke();
+
+      // Angle label near bottom-right corner
+      ctx.fillStyle = INK.inkSoft;
+      ctx.font = '800 10.5px "JetBrains Mono", monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText('θ = ' + inclineDeg + '°', xEnd - 18, yEnd - 8);
       ctx.restore();
 
-      var s = t * t;
+      var accelFactor = Math.sin(thetaRad) / (1 + cInertia);
       var dist0 = rad * 1.4;
-      var distMax = rLen - rad * 2.4;
-      var dist = lerp(dist0, distMax, s);
+      var distMax = rLen - rad * 2.2;
+      var uNorm = u / MAX_SIM_TIME;
+      var travel = Math.min(1, uNorm * uNorm * (accelFactor / (Math.sin(32 * Math.PI / 180) / 1.4)));
+      var dist = lerp(dist0, distMax, clamp(travel, 0, 1));
       var bx = xStart + dist * tx + rad * nx;
       var by = yTop + dist * ty + rad * ny;
       var rot = (dist - dist0) / rad;
 
       ctx.save();
-      ctx.fillStyle = INK.blueFill;
+      ctx.fillStyle = rollShape === 'hoop' ? 'rgba(229, 72, 47, 0.14)' : INK.blueFill;
       ctx.strokeStyle = INK.ink;
       ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.arc(bx, by, rad, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(bx, by);
-      ctx.lineTo(bx + rad * Math.cos(rot), by + rad * Math.sin(rot));
-      ctx.stroke();
-      ctx.restore();
-
-      if (t > 0.05) {
-        var vArrowLen = clamp(t * 58, 14, 58);
-        drawArrow(ctx, bx + rad * nx * 1.15, by + rad * ny * 1.15, bx + rad * nx * 1.15 + tx * vArrowLen, by + rad * ny * 1.15 + ty * vArrowLen, INK.blue, isOut ? 'v_cm = ω·R' : 'v', {});
-      }
-      drawReadoutHUD(ctx, vCfg.hudLines || scene.hudLines, 14, 12, state, scene);
-    } else if (subtype === 'car_wheels' || subtype === 'hoop_compare' || subtype === 'slip_disk') {
-      ctx.save();
-      ctx.fillStyle = INK.trackFill;
-      ctx.strokeStyle = INK.ink;
-      ctx.fillRect(36, groundY, W - 72, 12);
-      ctx.strokeRect(36, groundY, W - 72, 12);
-      ctx.restore();
-
-      if (subtype === 'car_wheels') {
-        var carX = lerp(W - 150, 175, t);
-        var rf = 20, rr = 38;
-        ctx.save();
-        ctx.fillStyle = INK.blueFill;
-        ctx.strokeStyle = INK.ink;
-        ctx.lineWidth = 2;
-        roundRect(ctx, carX - 75, groundY - 68, 150, 32, 8);
+      if (rollShape === 'hoop') {
+        ctx.fillStyle = INK.paper;
+        ctx.beginPath();
+        ctx.arc(bx, by, rad * 0.62, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        [{ x: carX - 48, r: rf, lbl: 'r_small' }, { x: carX + 46, r: rr, lbl: 'R_large' }].forEach(function (wh) {
-          var th = (carX / wh.r);
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(wh.x, groundY - wh.r, wh.r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(wh.x, groundY - wh.r);
-          ctx.lineTo(wh.x + wh.r * Math.cos(th), groundY - wh.r + wh.r * Math.sin(th));
-          ctx.stroke();
-          ctx.fillStyle = INK.ink;
-          ctx.font = '700 10px "JetBrains Mono", monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText(wh.lbl, wh.x, groundY + 26);
-        });
-        ctx.restore();
-        drawArrow(ctx, carX - 18, groundY - 84, carX - 76, groundY - 84, INK.emerald, 'v_car (left)', {});
-        drawReadoutHUD(ctx, vCfg.hudLines || scene.hudLines, 14, 12, state, scene);
-      } else {
-        var isRoll = vCfg.rolling;
-        var xPos = (subtype === 'slip_disk' || isRoll) ? lerp(110, W - 120, t) : W * 0.5;
-        var rH = 38;
-        var thH = t * 9.0;
-        ctx.save();
-        ctx.strokeStyle = isRoll ? INK.emerald : INK.red;
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(xPos, groundY - rH, rH, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(xPos, groundY - rH);
-        ctx.lineTo(xPos + rH * Math.cos(thH), groundY - rH + rH * Math.sin(thH));
-        ctx.stroke();
-        ctx.restore();
-        if (isRoll || subtype === 'slip_disk') {
-          drawArrow(ctx, xPos, groundY - rH - 50, xPos + 54, groundY - rH - 50, INK.blue, 'v_cm', {});
-        }
-        drawReadoutHUD(ctx, vCfg.hudLines || scene.hudLines, 14, 12, state, scene);
       }
-    } else {
-      ctx.save();
-      ctx.fillStyle = '#dcfce7';
-      ctx.strokeStyle = INK.ink;
-      ctx.fillRect(36, groundY, W - 72, 14);
-      ctx.strokeRect(36, groundY, W - 72, 14);
+      ctx.beginPath();
+      ctx.moveTo(bx + (rollShape === 'hoop' ? rad * 0.62 * Math.cos(rot) : 0), by + (rollShape === 'hoop' ? rad * 0.62 * Math.sin(rot) : 0));
+      ctx.lineTo(bx + rad * Math.cos(rot), by + rad * Math.sin(rot));
+      ctx.stroke();
+
+      // Contact point marker
+      ctx.fillStyle = INK.emerald;
+      ctx.beginPath();
+      ctx.arc(bx - rad * nx, by - rad * ny, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (state.showVectors) {
+        var vLen = clamp(12 + uNorm * accelFactor * 42, 10, 32);
+        drawArrow(ctx, bx, by, bx + tx * vLen, by + ty * vLen, INK.blue, isOut ? 'v_cm = ω·R' : 'v_cm', { head: 6.5, W: W, H: H });
+      }
       ctx.restore();
 
-      var rollStart = 0.62;
-      var radB = 24;
-      var bx, thB, vCur;
-      if (t <= freezeT) {
-        bx = lerp(115, 225, t / freezeT);
-        thB = 0;
-        vCur = 1.0;
-        drawArrow(ctx, 50, groundY - radB, bx - radB - 6, groundY - radB, INK.ochre, 'Cue Strike v₀', {});
-      } else if (t <= rollStart) {
-        var uSlip = (t - freezeT) / (rollStart - freezeT);
-        vCur = lerp(1.0, 5 / 7, uSlip);
-        bx = lerp(225, W * 0.64, uSlip);
-        thB = uSlip * uSlip * 3.8;
-        drawArrow(ctx, bx + 16, groundY + 24, bx - 32, groundY + 24, INK.red, isOut ? 'fₖ = μₖmg (left)' : 'fₖ', { labelY: groundY + 42 });
-      } else {
-        var uRoll = (t - rollStart) / (1 - rollStart);
-        vCur = 5 / 7;
-        bx = lerp(W * 0.64, W - 85, uRoll);
-        thB = 3.8 + uRoll * 5.2;
-      }
+      var shapeName = rollShape === 'hoop' ? 'Thin Hoop (c=1)' : (rollShape === 'disk' ? 'Solid Disk (c=½)' : 'Solid Sphere (c=⅖)');
+      var rampHud = [
+        { text: shapeName + ': a = g·sin θ / (1 + c)', color: INK.emerald },
+        { text: 'Rolling without slipping: v_cm = ω·R, v_contact = 0', color: INK.blue }
+      ];
+      drawReadoutHUD(ctx, (scene && scene.hudLines) || rampHud, 12, 10, state, scene, W, H);
+    }
+  }
+
+  // LAB 3: Torque, Perpendicular Lever Arm r_⊥ & Equilibrium Explorer
+  function renderTorqueLeverLab(ctx, W, H, scene, simTime, state) {
+    drawPaperGrid(ctx, W, H);
+    drawStageBadge(ctx, W, state);
+    var p = state.params || {};
+    var isOut = state.mode === 'outcome';
+    var subMode = p.subMode || 'free';
+    var rFrac = clamp(Number(p.rFrac != null ? p.rFrac : 0.75), 0.2, 1.0);
+    var angleDeg = clamp(Number(p.angleDeg != null ? p.angleDeg : 60), 0, 180);
+    var forceMag = clamp(Number(p.forceMag != null ? p.forceMag : 1.25), 0.5, 2.0);
+    var u = clamp(simTime, 0, MAX_SIM_TIME) / MAX_SIM_TIME;
+
+    var L = Math.min(W * 0.42, H * 0.66);
+    var pivX = subMode === 'balance' ? W * 0.50 : W * 0.28;
+    var pivY = H * 0.56;
+    var pivotFrac = subMode === 'balance' ? 0.50 : 0.0;
+
+    var sinTheta = Math.sin((angleDeg * Math.PI) / 180);
+    var netTau = rFrac * forceMag * sinTheta; // dimensionless τ / (L*F0)
+    var rodAngle = subMode === 'balance' ? 0 : clamp(-netTau * 0.19 * u * u, -0.32, 0.32);
+
+    var xLeft = pivX - pivotFrac * L * Math.cos(rodAngle);
+    var yLeft = pivY - pivotFrac * L * Math.sin(rodAngle);
+    var xRight = xLeft + L * Math.cos(rodAngle);
+    var yRight = yLeft + L * Math.sin(rodAngle);
+
+    // Draw rod
+    ctx.save();
+    ctx.translate(xLeft, yLeft);
+    ctx.rotate(rodAngle);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.strokeStyle = INK.ink;
+    ctx.lineWidth = 2.2;
+    roundRect(ctx, 0, -8, L, 16, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Force application point on right arm
+    var appDist = (subMode === 'balance' ? 0.5 * rFrac : rFrac) * L;
+    var fx = pivX + appDist * Math.cos(rodAngle);
+    var fy = pivY + appDist * Math.sin(rodAngle);
+
+    // Angle convention: rod direction is rodAngle, force direction is rodAngle - angleDeg (CCW torque upward)
+    var fRad = rodAngle - (angleDeg * Math.PI) / 180;
+    var ux = Math.cos(fRad), uy = Math.sin(fRad);
+    var fLen = clamp(forceMag * 24, 20, Math.min(46, H * 0.155));
+
+    // Line of action strictly clipped inside canvas bounds
+    var clipped = clipLineToBox(fx - ux * 1000, fy - uy * 1000, fx + ux * 1000, fy + uy * 1000, 18, 44, W - 18, H - 18);
+    if (clipped) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(229, 72, 47, 0.35)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(clipped.x1, clipped.y1);
+      ctx.lineTo(clipped.x2, clipped.y2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Exact perpendicular projection of pivot onto line of action (r_⊥)
+    var proj = (pivX - fx) * ux + (pivY - fy) * uy;
+    var qx = fx + proj * ux;
+    var qy = fy + proj * uy;
+    if (Math.hypot(qx - pivX, qy - pivY) > 6 && qx >= 18 && qx <= W - 18 && qy >= 44 && qy <= H - 18) {
+      ctx.save();
+      ctx.strokeStyle = INK.emerald;
+      ctx.lineWidth = 2.0;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(pivX, pivY);
+      ctx.lineTo(qx, qy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      var mx = (pivX + qx) / 2, my = (pivY + qy) / 2;
+      ctx.fillStyle = INK.emerald;
+      ctx.font = '800 10.5px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(isOut ? 'r_⊥ = r·sin θ' : 'r_⊥', clamp(mx, 36, W - 36), clamp(my + 12, 16, H - 12));
+      ctx.restore();
+    }
+
+    // Draw applied force F and optional perpendicular/parallel components
+    drawArrow(ctx, fx, fy, fx + ux * fLen, fy + uy * fLen, INK.red, 'F (' + angleDeg + '°)', { head: 7.5, W: W, H: H });
+    if (state.showVectors && sinTheta > 0.12 && sinTheta < 0.98) {
+      var nx = -Math.sin(rodAngle), ny = Math.cos(rodAngle);
+      var fPerpLen = -(fLen * sinTheta);
+      drawArrow(ctx, fx, fy, fx + nx * fPerpLen, fy + ny * fPerpLen, INK.blue, 'F_⊥', { head: 6, width: 1.7, dashed: true, W: W, H: H });
+    }
+
+    // Balance mode counter-force on left side so Στ = 0
+    if (subMode === 'balance') {
+      var lx = pivX - 0.35 * L * Math.cos(rodAngle);
+      var ly = pivY - 0.35 * L * Math.sin(rodAngle);
+      var fBalLen = clamp(Math.max(18, fLen * sinTheta * rFrac / 0.7), 16, Math.min(46, H * 0.155));
+      drawArrow(ctx, lx, ly, lx, ly - fBalLen, INK.blue, 'F_bal', { head: 7, W: W, H: H });
+    }
+
+    drawPivotDot(ctx, pivX, pivY, 5.5);
+
+    var leverRatio = (rFrac * sinTheta).toFixed(2);
+    var torqueHud = [
+      { text: 'θ = ' + angleDeg + '° (sin θ = ' + sinTheta.toFixed(2) + ') | r_⊥/L = ' + leverRatio, color: INK.emerald },
+      { text: subMode === 'balance' ? 'Equilibrium: Στ = 0 ⇒ τ_counter = r·F·sin θ' : 'τ = r·F·sin θ = ' + netTau.toFixed(2) + ' (Max at 90°, 0 at 0°/180°)', color: INK.red }
+    ];
+    drawReadoutHUD(ctx, (scene && scene.hudLines) || torqueHud, 12, 10, state, scene, W, H);
+  }
+
+  // LAB 4: Rotational Inertia I & Parallel-Axis Explorer
+  function renderInertiaLab(ctx, W, H, scene, simTime, state) {
+    drawPaperGrid(ctx, W, H);
+    drawStageBadge(ctx, W, state);
+    var p = state.params || {};
+    var isOut = state.mode === 'outcome';
+    var subMode = p.subMode || scene.defaultMode || 'masses';
+    var rFrac = clamp(Number(p.rFrac != null ? p.rFrac : 0.70), 0.20, 0.95);
+    var axisShift = clamp(Number(p.axisShift != null ? p.axisShift : 0.20), 0.0, 0.50);
+    var massScale = clamp(Number(p.massScale != null ? p.massScale : 1.0), 0.5, 2.0);
+    var u = clamp(simTime, 0, MAX_SIM_TIME);
+
+    var tauConst = 1.6;
+    var normI = 1.0;
+
+    if (subMode === 'masses') {
+      var cx = W * 0.27;
+      var cy = H * 0.57;
+      var halfLen = Math.min(W * 0.185, H * 0.255);
+      normI = 0.12 + 2 * massScale * rFrac * rFrac;
+      var alphaM = tauConst / normI;
+      var thM = -0.5 * alphaM * u * u;
+      var dx = halfLen * Math.cos(thM), dy = halfLen * Math.sin(thM);
+      var mRad = clamp(7 + massScale * 4, 8, 15);
 
       ctx.save();
-      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = INK.track;
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(cx - dx, cy - dy);
+      ctx.lineTo(cx + dx, cy + dy);
+      ctx.stroke();
+
+      [-rFrac, rFrac].forEach(function (sf) {
+        var sx = cx + sf * dx;
+        var sy = cy + sf * dy;
+        ctx.fillStyle = INK.blueFill;
+        ctx.strokeStyle = INK.ink;
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.arc(sx, sy, mRad, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = INK.ink;
+        ctx.font = '800 9.5px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('m', sx, sy);
+      });
+      drawPivotDot(ctx, cx, cy, 5);
+      if (state.showVectors) {
+        drawCurvedSpinArc(ctx, cx, cy, halfLen * 0.55 + 14, -Math.PI * 0.72, true, INK.emerald, isOut ? 'τ_const' : 'τ', W, H);
+      }
+      ctx.restore();
+    } else if (subMode === 'parallel_axis') {
+      var cxP = W * 0.28;
+      var cyP = H * 0.56;
+      var L = Math.min(W * 0.42, 250);
+      normI = (1 / 12 + axisShift * axisShift) * massScale * 4;
+      var alphaP = tauConst / normI;
+      var osc = Math.sin(Math.sqrt(alphaP) * u * 1.4) * 0.16;
+      var shiftPx = axisShift * L;
+      var axX = cxP + shiftPx * Math.cos(osc);
+      var axY = cyP;
+
+      ctx.save();
+      // Rod centered about CM rotated gently around axis at axX
+      var leftOffset = -0.5 * L - shiftPx;
+      var rightOffset = 0.5 * L - shiftPx;
+      ctx.strokeStyle = INK.ink;
+      ctx.lineWidth = 2.2;
+      ctx.fillStyle = '#e2e8f0';
+      ctx.translate(axX, axY);
+      ctx.rotate(osc);
+      roundRect(ctx, leftOffset, -8, rightOffset - leftOffset, 16, 4);
+      ctx.fill();
+      ctx.stroke();
+      // CM marker
+      ctx.fillStyle = INK.blue;
+      ctx.beginPath();
+      ctx.arc(-shiftPx, 0, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = '800 10px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('CM', -shiftPx, 20);
+      ctx.restore();
+
+      // Axis line + d bracket
+      ctx.save();
+      ctx.strokeStyle = INK.red;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(axX, cyP - H * 0.20);
+      ctx.lineTo(axX, cyP + H * 0.20);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      drawPivotDot(ctx, axX, axY, 5);
+      ctx.fillStyle = INK.red;
+      ctx.font = '800 10px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('Axis (d=' + axisShift.toFixed(2) + 'L)', clamp(axX, 55, W * 0.52), cyP - H * 0.22);
+      ctx.restore();
+    } else {
+      // Shape Comparison: Sphere (2/5) vs Disk (1/2) vs Hoop (1) under identical torque
+      var shapes = [
+        { x: W * 0.115, c: 0.4, col: INK.blueFill, accent: INK.blue, name: 'Sphere', tag: isOut ? '⅖MR²' : 'Fastest' },
+        { x: W * 0.275, c: 0.5, col: INK.emeraldFill, accent: INK.emerald, name: 'Disk', tag: isOut ? '½MR²' : 'Mid' },
+        { x: W * 0.435, c: 1.0, col: INK.redFill, accent: INK.red, name: 'Hoop', tag: isOut ? 'MR²' : 'Slowest' }
+      ];
+      var rw = Math.min(34, H * 0.115, W * 0.055);
+      var cyS = H * 0.57;
+      normI = shapes[1].c * massScale;
+      shapes.forEach(function (sh) {
+        var alS = tauConst / (sh.c * massScale);
+        var thS = -0.5 * alS * u * u;
+        ctx.save();
+        ctx.fillStyle = sh.col;
+        ctx.strokeStyle = INK.ink;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(sh.x, cyS, rw, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        if (sh.c === 1.0) {
+          ctx.fillStyle = INK.paper;
+          ctx.beginPath();
+          ctx.arc(sh.x, cyS, rw * 0.62, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.moveTo(sh.x + (sh.c === 1.0 ? rw * 0.62 * Math.cos(thS) : 0), cyS + (sh.c === 1.0 ? rw * 0.62 * Math.sin(thS) : 0));
+        ctx.lineTo(sh.x + rw * Math.cos(thS), cyS + rw * Math.sin(thS));
+        ctx.stroke();
+        drawPivotDot(ctx, sh.x, cyS, 4);
+        ctx.fillStyle = INK.ink;
+        ctx.font = '800 10px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(sh.name, sh.x, cyS - rw - 16);
+        ctx.fillStyle = sh.accent;
+        ctx.font = '800 10px "JetBrains Mono", monospace';
+        ctx.fillText(formatPhysicsText(sh.tag), sh.x, cyS + rw + 18);
+        ctx.restore();
+      });
+    }
+
+    // Right Panel: Live Bar Gauges for I vs α under equal torque
+    var gx = Math.round(W * 0.56);
+    var gw = W - gx - 18;
+    var gy = 52;
+    var gh = H - gy - 26;
+    ctx.save();
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.4;
+    roundRect(ctx, gx, gy, gw, gh, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    var barX = gx + 16;
+    var barMaxW = gw - 32;
+    var iFill = clamp(normI / 4.0, 0.08, 1.0);
+    var aFill = clamp((tauConst / normI) / 6.0, 0.08, 1.0);
+
+    ctx.fillStyle = INK.ink;
+    ctx.font = '800 10.5px Inter, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('Rotational Inertia (Resistance to Spin)', barX, gy + 24);
+    ctx.fillStyle = '#e2e8f0';
+    roundRect(ctx, barX, gy + 34, barMaxW, 18, 5);
+    ctx.fill();
+    ctx.fillStyle = INK.red;
+    roundRect(ctx, barX, gy + 34, Math.max(14, barMaxW * iFill), 18, 5);
+    ctx.fill();
+
+    ctx.fillStyle = INK.ink;
+    ctx.fillText(isOut ? 'Angular Acceleration α = τ / I' : 'Spin-Up Rate (Under Same Torque)', barX, gy + gh * 0.54);
+    ctx.fillStyle = '#e2e8f0';
+    roundRect(ctx, barX, gy + gh * 0.54 + 10, barMaxW, 18, 5);
+    ctx.fill();
+    ctx.fillStyle = INK.blue;
+    roundRect(ctx, barX, gy + gh * 0.54 + 10, Math.max(14, barMaxW * aFill), 18, 5);
+    ctx.fill();
+    ctx.restore();
+
+    var inHud = subMode === 'parallel_axis'
+      ? [{ text: 'Parallel-Axis Theorem: I = I_cm + M·d² (minimum at CM)', color: INK.emerald }]
+      : (subMode === 'shapes'
+          ? [{ text: 'Same τ: Larger I (Hoop MR²) gives smaller α = τ / I', color: INK.blue }]
+          : [{ text: 'I = Σ m·r² (mass far from axis multiplies I by r²)', color: INK.blue },
+             { text: 'α = τ / I = ' + (tauConst / normI).toFixed(2) + ' rad/s²', color: INK.emerald }]);
+    drawReadoutHUD(ctx, (scene && scene.hudLines) || inHud, 12, 10, state, scene, W, H);
+  }
+
+  // LAB 5: Coupled Pulley & Hanging Mass Dynamics Lab
+  function renderPulleyDynamics(ctx, W, H, scene, simTime, state) {
+    drawPaperGrid(ctx, W, H);
+    drawStageBadge(ctx, W, state);
+    var p = state.params || {};
+    var isOut = state.mode === 'outcome';
+    var subMode = p.subMode || scene.defaultMode || 'single';
+    var radiusR = clamp(Number(p.radiusR != null ? p.radiusR : 1.0), 0.6, 1.6);
+    var pulleyMass = clamp(Number(p.pulleyMass != null ? p.pulleyMass : 2.0), 0.0, 4.0);
+    var hangMass = clamp(Number(p.hangMass != null ? p.hangMass : 1.0), 0.5, 3.0);
+    var uNorm = clamp(simTime, 0, MAX_SIM_TIME) / MAX_SIM_TIME;
+
+    if (subMode === 'single') {
+      var a_g = hangMass / (hangMass + 0.5 * pulleyMass);
+      var T_mg = 1 - a_g;
+      var py = Math.max(76, H * 0.30);
+      var px = W * 0.28;
+      var R_px = clamp(radiusR * Math.min(28, H * 0.095), 18, Math.min(42, H * 0.14));
+      var dropMax = Math.max(20, (H - 58) - (py + R_px + 12));
+      var dropFrac = clamp(uNorm * uNorm * a_g, 0, 1);
+      var blkY = py + R_px + 10 + dropFrac * dropMax;
+      var rot = (dropFrac * dropMax) / R_px;
+
+      ctx.save();
       ctx.strokeStyle = INK.ink;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(bx, groundY - radB, radB, 0, Math.PI * 2);
+      ctx.moveTo(px, 32);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+
+      ctx.fillStyle = INK.blueFill;
+      ctx.beginPath();
+      ctx.arc(px, py, R_px, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.strokeStyle = INK.blue;
       ctx.beginPath();
-      ctx.moveTo(bx, groundY - radB);
-      ctx.lineTo(bx + radB * Math.cos(thB), groundY - radB + radB * Math.sin(thB));
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + R_px * Math.cos(rot), py + R_px * Math.sin(rot));
       ctx.stroke();
+      drawPivotDot(ctx, px, py, 4.5);
+
+      var rx = px + R_px;
+      ctx.beginPath();
+      ctx.moveTo(rx, py);
+      ctx.lineTo(rx, blkY);
+      ctx.stroke();
+      ctx.fillStyle = INK.redFill;
+      ctx.fillRect(rx - 16, blkY, 32, 26);
+      ctx.strokeRect(rx - 16, blkY, 32, 26);
+      ctx.fillStyle = INK.ink;
+      ctx.font = '800 10px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('m', rx, blkY + 16);
+
+      if (state.showVectors) {
+        var fArr = clamp(10 + a_g * 12, 10, 22);
+        drawArrow(ctx, rx, blkY + 26, rx, blkY + 26 + fArr, INK.blue, 'a', { head: 6, labelX: rx + 22, labelY: blkY + 38, W: W, H: H });
+        var tArr = clamp(10 + T_mg * 16, 8, 26);
+        drawArrow(ctx, rx, blkY, rx, blkY - tArr, INK.emerald, 'T', { head: 6, labelX: rx + 20, labelY: blkY - 12, W: W, H: H });
+      }
       ctx.restore();
 
-      drawArrow(ctx, bx, groundY - radB * 2 - 14, bx + vCur * 64, groundY - radB * 2 - 14, INK.blue, isOut && t > rollStart ? 'v = (5/7)v₀' : 'v', {});
-      if (isOut) {
-        drawMiniGraph(ctx, W - 228, 48, 212, 138, 'v(t) vs ωR(t)', 'speed', 't',
-          function (u) { return u < 0.62 ? lerp(0.95, 0.68, u / 0.62) : 0.68; }, t, INK.blue,
-          function (u) { return u < 0.62 ? lerp(0.05, 0.68, u / 0.62) : 0.68; }, INK.red);
-      }
-      drawReadoutHUD(ctx, vCfg.hudLines || scene.hudLines, 14, 12, state, scene);
-    }
+      // Right comparison bars
+      var bx = Math.round(W * 0.56);
+      var bw = W - bx - 18;
+      var by = 52;
+      var bh = H - by - 26;
+      ctx.save();
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#cbd5e1';
+      roundRect(ctx, bx, by, bw, bh, 8);
+      ctx.fill();
+      ctx.stroke();
 
-    drawPredictionOverlay(ctx, W, t, freezeT, isOut);
-  }
+      ctx.fillStyle = INK.ink;
+      ctx.font = '800 10.5px Inter, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('Linear Acceleration (a / g)', bx + 14, by + 24);
+      ctx.fillStyle = '#e2e8f0';
+      roundRect(ctx, bx + 14, by + 34, bw - 28, 16, 5);
+      ctx.fill();
+      ctx.fillStyle = INK.blue;
+      roundRect(ctx, bx + 14, by + 34, Math.max(10, (bw - 28) * a_g), 16, 5);
+      ctx.fill();
 
-  // =========================================================================
-  // TEMPLATE 3: PULLEY_HANGING_BLOCK
-  // =========================================================================
-  function renderPulleyHangingBlock(ctx, W, H, scene, t, state) {
-    drawPaperGrid(ctx, W, H);
-    var vIdx = state.variantIndex || 0;
-    var vCfg = (scene.variants && scene.variants[vIdx]) ? scene.variants[vIdx] : scene;
-    var subtype = vCfg.subtype || scene.subtype || 'single_pulley';
-    var freezeT = scene.freezeT != null ? scene.freezeT : 0.32;
-    var isOut = state.mode === 'outcome';
-    var preFrac = clamp(t / freezeT, 0, 1);
+      ctx.fillStyle = INK.ink;
+      ctx.fillText('Cord Tension Ratio (T / mg)', bx + 14, by + bh * 0.54);
+      ctx.fillStyle = '#e2e8f0';
+      roundRect(ctx, bx + 14, by + bh * 0.54 + 10, bw - 28, 16, 5);
+      ctx.fill();
+      ctx.fillStyle = INK.emerald;
+      roundRect(ctx, bx + 14, by + bh * 0.54 + 10, Math.max(8, (bw - 28) * T_mg), 16, 5);
+      ctx.fill();
+      ctx.restore();
 
-    if (subtype === 'compare_pulleys') {
-      var sameA = Boolean(vCfg.sameLinearAccel != null ? vCfg.sameLinearAccel : scene.sameLinearAccel);
-      var axA = W * 0.29, axB = W * 0.69, py = 108;
-      var RA = 60, RB = 34;
-      var u = t <= freezeT ? 0 : (t - freezeT) / (1 - freezeT);
-      var cueDrop = (t <= freezeT ? easeInOut(preFrac) * 6 : 6);
-      var dropA = cueDrop + u * u * (sameA ? 96 : 112);
-      var dropB = cueDrop + u * u * (sameA ? 96 : 66);
+      var singleHud = [
+        { text: 'a = m·g / (m + ½M) = ' + a_g.toFixed(2) + 'g | T < m·g', color: INK.blue },
+        { text: 'α = a / R (Smaller R ⇒ larger α for same linear a)', color: INK.emerald }
+      ];
+      drawReadoutHUD(ctx, (scene && scene.hudLines) || singleHud, 12, 10, state, scene, W, H);
+    } else if (subMode === 'compare') {
+      var pyC = H * 0.34;
+      var RA = clamp(radiusR * Math.min(28, H * 0.095), 20, Math.min(42, H * 0.14));
+      var RB = Math.min(24, H * 0.085);
+      var maxDropA = Math.max(24, (H - 58) - (pyC + RA + 10));
+      var sameA = Boolean(scene.sameLinearAccel);
+      var dropA = uNorm * uNorm * (sameA ? maxDropA * 0.85 : maxDropA * 0.92);
+      var dropB = uNorm * uNorm * (sameA ? maxDropA * 0.85 : maxDropA * 0.55);
 
       [
-        { x: axA, R: RA, th: dropA / RA, drop: dropA, col: INK.blueFill, accent: INK.blue, name: 'Pulley A (Larger R_A)', alphaTag: sameA ? 'α_A (smaller)' : 'α_A (larger)' },
-        { x: axB, R: RB, th: dropB / RB, drop: dropB, col: INK.redFill, accent: INK.red, name: 'Pulley B (Smaller R_B)', alphaTag: sameA ? 'α_B (larger)' : 'α_B (smaller)' }
-      ].forEach(function (p) {
+        { x: W * 0.29, R: RA, drop: dropA, col: INK.blueFill, accent: INK.blue, name: 'Pulley A (R_A)', sym: 'α_A' },
+        { x: W * 0.67, R: RB, drop: dropB, col: INK.redFill, accent: INK.red, name: 'Pulley B (R_B)', sym: 'α_B' }
+      ].forEach(function (pl) {
+        var blkY = pyC + pl.R + 10 + pl.drop;
+        var th = pl.drop / pl.R;
         ctx.save();
         ctx.strokeStyle = INK.ink;
         ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.moveTo(p.x, 34);
-        ctx.lineTo(p.x, py);
+        ctx.moveTo(pl.x, 34);
+        ctx.lineTo(pl.x, pyC);
         ctx.stroke();
-
-        ctx.fillStyle = p.col;
+        ctx.fillStyle = pl.col;
         ctx.beginPath();
-        ctx.arc(p.x, py, p.R, 0, Math.PI * 2);
+        ctx.arc(pl.x, pyC, pl.R, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.beginPath();
-        ctx.moveTo(p.x, py);
-        ctx.lineTo(p.x + p.R * Math.cos(p.th), py + p.R * Math.sin(p.th));
+        ctx.moveTo(pl.x, pyC);
+        ctx.lineTo(pl.x + pl.R * Math.cos(th), pyC + pl.R * Math.sin(th));
         ctx.stroke();
-        drawPivotDot(ctx, p.x, py, 5);
-        drawArrow(ctx, p.x, py, p.x - p.R * 0.85, py - p.R * 0.52, p.accent, p.R === RA ? 'R_A' : 'R_B', { head: 6, width: 1.6 });
+        drawPivotDot(ctx, pl.x, pyC, 4.5);
 
-        var rx = p.x + p.R;
-        var blkY = 185 + p.drop;
-        ctx.strokeStyle = INK.ink;
+        var rx = pl.x + pl.R;
         ctx.beginPath();
-        ctx.moveTo(rx, py);
+        ctx.moveTo(rx, pyC);
         ctx.lineTo(rx, blkY);
         ctx.stroke();
-        ctx.fillStyle = p.col;
-        ctx.fillRect(rx - 18, blkY, 36, 32);
-        ctx.strokeRect(rx - 18, blkY, 36, 32);
+        ctx.fillStyle = pl.col;
+        ctx.fillRect(rx - 15, blkY, 30, 24);
+        ctx.strokeRect(rx - 15, blkY, 30, 24);
+        if (state.showVectors) {
+          drawArrow(ctx, rx, blkY + 24, rx, blkY + 42, pl.accent, sameA ? 'a (same)' : 'F', { head: 6, labelX: rx + 26, labelY: blkY + 34, W: W, H: H });
+        }
         ctx.fillStyle = INK.ink;
-        ctx.font = '800 10.5px "JetBrains Mono", monospace';
+        ctx.font = '800 10.5px Inter, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(sameA ? 'm' : 'F', rx, blkY + 18);
-
-        var arrowLen = lerp(12, sameA ? 34 : (p.R === RA ? 40 : 24), t <= freezeT ? preFrac : 1);
-        drawArrow(ctx, rx, blkY + 38, rx, blkY + 38 + arrowLen, p.accent, sameA ? 'a (same)' : 'F', { head: 6.5, labelX: rx + 26, labelY: blkY + 55 });
-
-        ctx.fillStyle = INK.ink;
-        ctx.font = '800 11px Inter, system-ui, sans-serif';
-        ctx.fillText(formatPhysicsText(p.name), p.x, 26);
-        if (isOut && u > 0.08) {
-          drawCurvedSpinArc(ctx, p.x, py, p.R + 13, -Math.PI * 0.72, false, p.accent, p.alphaTag);
+        ctx.fillText(formatPhysicsText(pl.name), pl.x, 20);
+        if (uNorm > 0.1) {
+          drawCurvedSpinArc(ctx, pl.x, pyC, pl.R + 10, -Math.PI * 0.7, false, pl.accent, pl.sym, W, H);
         }
         ctx.restore();
       });
 
-      drawReadoutHUD(ctx, vCfg.hudLines || scene.hudLines, 14, 12, state, scene);
-    } else if (subtype === 'paper_rolls') {
-      var floorY = H - 36;
-      var x1 = W * 0.27, x2 = W * 0.56;
-      var y1Top = 58, y2Top = lerp(y1Top, floorY, 1 / 3);
-      var u2 = t <= freezeT ? 0 : (t - freezeT) / (1 - freezeT);
-      var dropFrac = u2 * u2;
-      var rRoll = 22;
-      var y1 = lerp(y1Top, floorY - rRoll, dropFrac);
-      var y2 = lerp(y2Top, floorY - rRoll, dropFrac);
-      var rot2 = dropFrac * 12;
+      var cmpHud = [
+        { text: sameA ? 'Same linear a = R·α ⇒ larger R has SMALLER α' : 'τ = R·F ⇒ larger R changes angular response', color: INK.emerald }
+      ];
+      drawReadoutHUD(ctx, (scene && scene.hudLines) || cmpHud, 12, 10, state, scene, W, H);
+    } else {
+      // Unrolling vs free-falling paper rolls strictly bounded
+      var floorY = H - 22;
+      var x1 = W * 0.30, x2 = W * 0.62;
+      var rRoll = Math.min(18, H * 0.062);
+      var y1Top = 58;
+      var y2Top = lerp(y1Top, floorY - rRoll, 0.26);
+      var dropFracU = uNorm * uNorm;
+      var y1 = lerp(y1Top, floorY - rRoll, dropFracU);
+      var y2 = lerp(y2Top, floorY - rRoll, dropFracU);
+      var rotU = dropFracU * 10;
 
       ctx.save();
       ctx.fillStyle = '#e2e8f0';
       ctx.strokeStyle = INK.ink;
-      ctx.fillRect(36, floorY, W - 72, 12);
-      ctx.strokeRect(36, floorY, W - 72, 12);
+      ctx.fillRect(36, floorY, W - 72, 10);
+      ctx.strokeRect(36, floorY, W - 72, 10);
+
       ctx.strokeStyle = INK.ochre;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(x2 - rRoll, 42);
+      ctx.moveTo(x2 - rRoll, 44);
       ctx.lineTo(x2 - rRoll, y2);
       ctx.stroke();
       ctx.fillStyle = INK.ink;
-      ctx.fillRect(x2 - rRoll - 14, 34, 28, 8);
-      ctx.restore();
+      ctx.fillRect(x2 - rRoll - 12, 36, 24, 8);
 
-      [{ x: x1, y: y1, th: 0, col: INK.blueFill, lbl: isOut ? 'Roll 1 (g)' : 'Roll 1 (h₁)' },
-       { x: x2, y: y2, th: rot2, col: INK.redFill, lbl: isOut ? 'Roll 2 (⅔g)' : 'Roll 2 (h₂)' }].forEach(function (rl) {
-        ctx.save();
+      [
+        { x: x1, y: y1, th: 0, col: INK.blueFill, lbl: isOut ? 'Free Drop (a=g)' : 'Roll 1 (Drop)' },
+        { x: x2, y: y2, th: rotU, col: INK.redFill, lbl: isOut ? 'Unroll (a=⅔g)' : 'Roll 2 (Tethered)' }
+      ].forEach(function (rl) {
         ctx.fillStyle = rl.col;
         ctx.strokeStyle = INK.ink;
-        ctx.lineWidth = 2.2;
+        ctx.lineWidth = 2.1;
         ctx.beginPath();
         ctx.arc(rl.x, rl.y, rRoll, 0, Math.PI * 2);
         ctx.fill();
@@ -969,699 +1220,536 @@
         ctx.lineTo(rl.x + rRoll * Math.cos(rl.th), rl.y + rRoll * Math.sin(rl.th));
         ctx.stroke();
         ctx.fillStyle = INK.ink;
-        ctx.font = '800 10.5px "JetBrains Mono", monospace';
+        ctx.font = '800 10px Inter, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(rl.lbl, rl.x, rl.y - rRoll - 8);
-        ctx.restore();
+        ctx.fillText(formatPhysicsText(rl.lbl), rl.x, rl.y - rRoll - 10);
       });
+      ctx.restore();
 
-      if (t <= freezeT) {
-        var cueLen = lerp(12, 32, preFrac);
-        drawArrow(ctx, x1, y1 + rRoll + 4, x1, y1 + rRoll + 4 + cueLen, INK.blue, 'Release', {});
-        drawArrow(ctx, x2, y2 + rRoll + 4, x2, y2 + rRoll + 4 + cueLen, INK.red, 'Release', {});
-      } else {
-        drawArrow(ctx, x1 + rRoll + 12, y1 - 14, x1 + rRoll + 12, y1 + 26, INK.blue, 'F_g', {});
-        drawArrow(ctx, x2 + rRoll + 12, y2 - 14, x2 + rRoll + 12, y2 + 22, INK.red, 'F_g', {});
-        drawArrow(ctx, x2 - rRoll, y2, x2 - rRoll, y2 - 30, INK.ochre, 'T', {});
-      }
+      var unHud = [
+        { text: 'Upward tension T reduces linear accel: a_2 = ⅔·g < g', color: INK.red },
+        { text: 'Starts lower (⅔h₁) so both hit floor together!', color: INK.emerald }
+      ];
+      drawReadoutHUD(ctx, (scene && scene.hudLines) || unHud, 12, 10, state, scene, W, H);
+    }
+  }
 
-      if (isOut) {
-        drawMiniGraph(ctx, W - 210, 56, 192, 150, 'v(t) Speed Graph', 'v', 't',
-          function (s) { return s * 0.95; }, u2, INK.blue,
-          function (s) { return s * 0.63; }, INK.red);
-      }
-      drawReadoutHUD(ctx, vCfg.hudLines || scene.hudLines, 14, 12, state, scene);
-    } else if (subtype === 'horiz_pull') {
-      var px = W * 0.52, py = 122, R = 48;
-      var uH = t <= freezeT ? 0 : (t - freezeT) / (1 - freezeT);
-      var dist = uH * uH * 75;
-      var rot = dist / R;
+  // LAB 6: Clay Drop, Cue Strike & Turntable Coupling Lab
+  function renderImpulseCoupling(ctx, W, H, scene, simTime, state) {
+    drawPaperGrid(ctx, W, H);
+    drawStageBadge(ctx, W, state);
+    var p = state.params || {};
+    var isOut = state.mode === 'outcome';
+    var subMode = p.subMode || scene.defaultMode || 'clay_drop';
+    var rFrac = clamp(Number(p.rFrac != null ? p.rFrac : 0.75), 0.20, 0.95);
+    var hitHeight = p.hitHeight || 'center';
+    var u = clamp(simTime, 0, MAX_SIM_TIME);
+
+    if (subMode === 'clay_drop') {
+      var R = Math.min(H * 0.26, W * 0.135);
+      var cx = W * 0.25, cy = H * 0.56;
+      var tDrop = 1.4;
+      var wBefore = 2.8;
+      var ratioI = 1 + 0.8 * rFrac * rFrac;
+      var wAfter = wBefore / ratioI;
+      var dropped = u >= tDrop;
+      var th = dropped ? (wBefore * tDrop + wAfter * (u - tDrop)) : (wBefore * u);
+
       ctx.save();
       ctx.fillStyle = INK.blueFill;
-      ctx.strokeStyle = INK.ink;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(px, py, R, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.lineTo(px + R * Math.cos(rot), py + R * Math.sin(rot));
-      ctx.stroke();
-      drawPivotDot(ctx, px, py, 5);
-
-      var blockY = 195 + dist;
-      ctx.strokeStyle = INK.ink;
-      ctx.beginPath();
-      ctx.moveTo(px + R, py);
-      ctx.lineTo(px + R, blockY);
-      ctx.moveTo(px, py - R);
-      ctx.lineTo(px - 140 - dist, py - R);
-      ctx.stroke();
-
-      ctx.fillStyle = INK.redFill;
-      ctx.fillRect(px + R - 20, blockY, 40, 34);
-      ctx.strokeRect(px + R - 20, blockY, 40, 34);
-      ctx.fillStyle = INK.ink;
-      ctx.font = '800 10.5px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('Block', px + R, blockY + 20);
-      var fPullLen = lerp(24, 52, t <= freezeT ? preFrac : 1);
-      drawArrow(ctx, px - 140 - dist, py - R, px - 140 - dist - fPullLen, py - R, INK.red, 'F (pull)', {});
-      ctx.restore();
-      drawReadoutHUD(ctx, vCfg.hudLines || scene.hudLines, 14, 12, state, scene);
-    } else {
-      var px1 = W * 0.5, py1 = 108;
-      var R1 = vCfg.R || 54;
-      var uS = t <= freezeT ? 0 : (t - freezeT) / (1 - freezeT);
-      var drop = uS * uS * 100;
-      var cw = vCfg.cw !== false;
-      var thP = (cw ? 1 : -1) * (drop / R1);
-
-      ctx.save();
-      ctx.strokeStyle = INK.ink;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(px1, 30);
-      ctx.lineTo(px1, py1);
-      ctx.stroke();
-
-      ctx.fillStyle = INK.blueFill;
-      ctx.beginPath();
-      ctx.arc(px1, py1, R1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      if (subtype === 'dual_rim') {
-        ctx.fillStyle = INK.ochreFill;
-        ctx.beginPath();
-        ctx.arc(px1, py1, R1 * 0.52, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.moveTo(px1, py1);
-      ctx.lineTo(px1 + R1 * Math.cos(thP), py1 + R1 * Math.sin(thP));
-      ctx.stroke();
-      drawPivotDot(ctx, px1, py1, 5);
-
-      var rxCord = px1 + R1;
-      var blkY = cw ? (185 + drop) : (255 - drop);
-      ctx.beginPath();
-      ctx.moveTo(rxCord, py1);
-      ctx.lineTo(rxCord, blkY);
-      ctx.stroke();
-      ctx.fillStyle = INK.redFill;
-      ctx.fillRect(rxCord - 22, blkY, 44, 38);
-      ctx.strokeRect(rxCord - 22, blkY, 44, 38);
-      ctx.fillStyle = INK.ink;
-      ctx.font = '800 11px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(formatPhysicsText(vCfg.massLabel || 'm'), rxCord, blkY + 20);
-
-      if (t <= freezeT) {
-        var arrowLenS = lerp(14, 36, preFrac);
-        drawArrow(ctx, rxCord, blkY + 42, rxCord, blkY + 42 + arrowLenS, INK.blue, 'Ready', { head: 6.5 });
-      }
-
-      if (subtype === 'dual_rim') {
-        var lxCord = px1 - R1 * 0.52;
-        var lBlkY = 230 - drop * 0.52;
-        ctx.beginPath();
-        ctx.moveTo(lxCord, py1);
-        ctx.lineTo(lxCord, lBlkY);
-        ctx.stroke();
-        ctx.fillStyle = INK.emeraldFill;
-        ctx.fillRect(lxCord - 18, lBlkY, 36, 32);
-        ctx.strokeRect(lxCord - 18, lBlkY, 36, 32);
-        ctx.fillStyle = INK.ink;
-        ctx.fillText('M₂', lxCord, lBlkY + 17);
-      }
-      ctx.restore();
-
-      drawReadoutHUD(ctx, vCfg.hudLines || scene.hudLines, 14, 12, state, scene);
-    }
-
-    drawPredictionOverlay(ctx, W, t, freezeT, isOut);
-  }
-
-  // =========================================================================
-  // TEMPLATE 4: TORQUE_ROD_PIVOT
-  // =========================================================================
-  function isGravityForceLabel(lbl) {
-    return /^(mg|Mg|m_b g|M_s g|m_1 g|m_2 g|m_box g|m_block g|M_blocks g|M_board g|W_teacher|W_student)$/i.test(String(lbl || '').trim());
-  }
-
-  function renderTorqueRodPivot(ctx, W, H, scene, t, state) {
-    drawPaperGrid(ctx, W, H);
-    var vIdx = state.variantIndex || 0;
-    var vCfg = (scene.variants && scene.variants[vIdx]) ? scene.variants[vIdx] : scene;
-    var freezeT = scene.freezeT != null ? scene.freezeT : 0.35;
-    var isOut = state.mode === 'outcome';
-    var preFrac = clamp(t / freezeT, 0, 1);
-    var pivotFrac = vCfg.pivotFrac != null ? vCfg.pivotFrac : (scene.pivotFrac != null ? scene.pivotFrac : 0.0);
-    var rodLen = vCfg.rodLen || scene.rodLen || 300;
-    var pivX = W * (pivotFrac < 0.25 ? 0.28 : (pivotFrac > 0.75 ? 0.72 : 0.5));
-    var pivY = H * 0.56;
-    var tiltSign = vCfg.tiltSign != null ? vCfg.tiltSign : (scene.tiltSign != null ? scene.tiltSign : 0);
-    var rodAngle = (vCfg.baseAngleDeg || 0) * Math.PI / 180;
-
-    if (vCfg.springBoard) {
-      var u = t <= freezeT ? 0 : (t - freezeT) / (1 - freezeT);
-      if (vCfg.oscillate) {
-        rodAngle = (t <= freezeT ? 0.26 : 0.26 * Math.cos(u * Math.PI * 2.5));
-      } else {
-        rodAngle = t <= freezeT ? lerp(-0.22, 0, preFrac) : 0;
-      }
-      var leftX = pivX - 0.25 * rodLen * Math.cos(rodAngle);
-      var leftY = pivY - 0.25 * rodLen * Math.sin(rodAngle);
-      var groundY = H - 48;
-      ctx.save();
-      ctx.fillStyle = INK.trackFill;
-      ctx.strokeStyle = INK.ink;
-      ctx.fillRect(36, groundY, W - 72, 10);
-      ctx.strokeRect(36, groundY, W - 72, 10);
-      ctx.restore();
-      drawSpring(ctx, leftX, groundY, leftX, leftY, 8, 7, INK.ochre);
-    } else if (t > freezeT && tiltSign !== 0) {
-      var uT = easeInOut((t - freezeT) / (1 - freezeT));
-      rodAngle += -tiltSign * uT * uT * 0.36;
-    }
-
-    var xLeft = pivX - pivotFrac * rodLen * Math.cos(rodAngle);
-    var yLeft = pivY - pivotFrac * rodLen * Math.sin(rodAngle);
-    var xRight = xLeft + rodLen * Math.cos(rodAngle);
-    var yRight = yLeft + rodLen * Math.sin(rodAngle);
-
-    if (vCfg.wallCable) {
-      ctx.save();
-      ctx.strokeStyle = INK.ink;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(xLeft, 45);
-      ctx.lineTo(xLeft, yLeft + 90);
-      ctx.stroke();
-      ctx.strokeStyle = INK.ochre;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      if (vCfg.horizontalCable) {
-        ctx.moveTo(xLeft, yRight);
-        ctx.lineTo(xRight, yRight);
-      } else {
-        ctx.moveTo(xLeft, yLeft - 95);
-        ctx.lineTo(xRight, yRight);
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    ctx.save();
-    ctx.translate(xLeft, yLeft);
-    ctx.rotate(rodAngle);
-    ctx.fillStyle = vCfg.isBlock ? INK.blueFill : '#e2e8f0';
-    ctx.strokeStyle = INK.ink;
-    ctx.lineWidth = 2.2;
-    var thick = vCfg.isBlock ? 64 : 16;
-    roundRect(ctx, 0, -thick / 2, rodLen, thick, 4);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
-    var forces = vCfg.forces || scene.forces || [];
-    var lenScale = t <= freezeT ? lerp(0.45, 1.0, preFrac) : 1.0;
-    forces.forEach(function (f) {
-      var frac = f.posFrac != null ? f.posFrac : 1.0;
-      var fx = lerp(xLeft, xRight, frac);
-      var fy = lerp(yLeft, yRight, frac);
-      var isGrav = f.worldFrame || isGravityForceLabel(f.label);
-      var angDeg = f.angleDeg != null ? f.angleDeg : -90;
-      if (f.sweep && t > freezeT) {
-        angDeg = lerp(f.angleDeg, f.sweepEndDeg || -90, (t - freezeT) / (1 - freezeT));
-      }
-      var fRad = isGrav ? (angDeg * Math.PI) / 180 : (rodAngle + (angDeg * Math.PI) / 180);
-      var fLen = clamp((f.mag || 1) * 44 * lenScale, 20, 86);
-      if (vCfg.showLeverArm && isOut) {
-        ctx.save();
-        ctx.setLineDash([4, 4]);
-        ctx.strokeStyle = INK.track;
-        ctx.beginPath();
-        ctx.moveTo(fx - Math.cos(fRad) * 90, fy - Math.sin(fRad) * 90);
-        ctx.lineTo(fx + Math.cos(fRad) * 90, fy + Math.sin(fRad) * 90);
-        ctx.stroke();
-        ctx.restore();
-      }
-      drawArrow(ctx, fx, fy, fx + fLen * Math.cos(fRad), fy + fLen * Math.sin(fRad), f.color || INK.red, f.label || 'F', {});
-    });
-
-    drawPivotDot(ctx, pivX, pivY, 7, 'Pivot');
-    if (state.showCM || vCfg.showCM) {
-      drawCMMarker(ctx, (xLeft + xRight) / 2, (yLeft + yRight) / 2, 'CM');
-    }
-
-    drawReadoutHUD(ctx, vCfg.hudLines || scene.hudLines, 14, 12, state, scene);
-    drawPredictionOverlay(ctx, W, t, freezeT, isOut);
-  }
-
-  // =========================================================================
-  // TEMPLATE 5: INERTIA_MASS_RIG (Includes 6 Dedicated Geometric Primitives!)
-  // =========================================================================
-  function renderInertiaMassRig(ctx, W, H, scene, t, state) {
-    drawPaperGrid(ctx, W, H);
-    var vIdx = state.variantIndex || 0;
-    var vCfg = (scene.variants && scene.variants[vIdx]) ? scene.variants[vIdx] : scene;
-    var freezeT = scene.freezeT != null ? scene.freezeT : 0.32;
-    var isOut = state.mode === 'outcome';
-    var preFrac = clamp(t / freezeT, 0, 1);
-    var subtype = vCfg.subtype || scene.subtype || 'spheres_rod';
-    var cx = W * 0.48, cy = H * 0.54;
-
-    if (subtype === 'spoke_wheel') {
-      var R = 95;
-      ctx.save();
       ctx.strokeStyle = INK.ink;
       ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
-      var masses = vCfg.masses || [2, 3, 1, 2, 1, 3];
-      var tilt = t <= freezeT ? 0 : Math.sin(easeInOut((t - freezeT) / (1 - freezeT)) * Math.PI * 0.5) * 0.32;
-      for (var k = 0; k < 6; k++) {
-        var ang = (k * Math.PI) / 3 + tilt;
-        var sx = cx + R * Math.cos(ang), sy = cy + R * Math.sin(ang);
+      for (var s = 0; s < 4; s++) {
+        var a = -th + (s * Math.PI) / 2;
         ctx.beginPath();
         ctx.moveTo(cx, cy);
-        ctx.lineTo(sx, sy);
+        ctx.lineTo(cx + R * Math.cos(a), cy + R * Math.sin(a));
         ctx.stroke();
-        ctx.fillStyle = masses[k] > 1 ? INK.redFill : INK.blueFill;
-        ctx.beginPath();
-        ctx.arc(sx, sy, 9 + masses[k] * 2.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = INK.ink;
-        ctx.font = '800 10px "JetBrains Mono", monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(masses[k] + 'm', sx, sy + 3);
       }
-      drawPivotDot(ctx, cx, cy, 6);
-      ctx.restore();
-    } else if (subtype === 'sliding_pole') {
-      var rSlide = t <= freezeT ? 42 : lerp(42, 128, easeInOut((t - freezeT) / (1 - freezeT)));
-      ctx.save();
-      ctx.fillStyle = '#e2e8f0';
-      ctx.strokeStyle = INK.ink;
-      ctx.fillRect(cx - 155, cy - 8, 310, 16);
-      ctx.strokeRect(cx - 155, cy - 8, 310, 16);
-      [-1, 1].forEach(function (sgn) {
-        ctx.fillStyle = INK.redFill;
-        ctx.fillRect(cx + sgn * rSlide - 18, cy - 22, 36, 44);
-        ctx.strokeRect(cx + sgn * rSlide - 18, cy - 22, 36, 44);
-        if (t > freezeT) drawArrow(ctx, cx + sgn * rSlide, cy - 30, cx + sgn * (rSlide + 28), cy - 30, INK.red, 'r grows', {});
-      });
-      drawPivotDot(ctx, cx, cy, 6);
-      ctx.restore();
-    } else if (subtype === 'composite_AB') {
-      var axX = W * 0.24, bxX = W * 0.64, topY = 95, L = 115;
-      var angB = t <= freezeT ? 0 : easeInOut((t - freezeT) / (1 - freezeT)) * 0.68;
-      ctx.save();
-      ctx.fillStyle = INK.blueFill;
-      ctx.strokeStyle = INK.ink;
-      ctx.fillRect(axX, topY + 60, L * 1.4, 12);
-      ctx.strokeRect(axX, topY + 60, L * 1.4, 12);
-      drawPivotDot(ctx, axX, topY + 66, 5, 'Obj A (2L)');
+      drawPivotDot(ctx, cx, cy, 4.5);
 
-      ctx.translate(bxX, topY + 50);
-      ctx.rotate(angB);
-      ctx.fillStyle = INK.redFill;
-      ctx.fillRect(0, -6, L, 12);
-      ctx.strokeRect(0, -6, L, 12);
-      ctx.fillRect(L - 12, 6, 12, L);
-      ctx.strokeRect(L - 12, 6, 12, L);
-      if (state.showCM || isOut) drawCMMarker(ctx, L * 0.75, L * 0.25, 'CM_B');
-      ctx.restore();
-      drawPivotDot(ctx, bxX, topY + 50, 6, 'Pivot O (Obj B)');
-    } else if (subtype === 'cylinder_axes') {
-      // Dedicated Cylinder (L >> R) with 4 candidate axes!
-      var cylW = 240, cylH = 54;
-      var axFrac = vCfg.axisFrac != null ? vCfg.axisFrac : 0.0;
-      var axPx = lerp(cx - cylW / 2, cx + cylW / 2, axFrac);
-      ctx.save();
-      ctx.fillStyle = INK.blueFill;
-      ctx.strokeStyle = INK.ink;
-      ctx.lineWidth = 2.2;
-      ctx.fillRect(cx - cylW / 2, cy - cylH / 2, cylW, cylH);
-      ctx.strokeRect(cx - cylW / 2, cy - cylH / 2, cylW, cylH);
-      ctx.beginPath();
-      ctx.ellipse(cx - cylW / 2, cy, 10, cylH / 2, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(cx + cylW / 2, cy, 10, cylH / 2, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = INK.emerald;
-      ctx.beginPath();
-      ctx.moveTo(axPx, lerp(cy, 52, preFrac));
-      ctx.lineTo(axPx, lerp(cy, H - 52, preFrac));
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = INK.emerald;
-      ctx.font = '800 11px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(vCfg.axisLabel || 'Rotation Axis', axPx, 42);
-      ctx.restore();
-    } else if (subtype === 'rod_disk') {
-      // Cylindrical rod attached flush to uniform circular disk (APP1 5.4 Q7)
-      var diskR = 54, diskCx = cx + 70, rodL = 135;
-      ctx.save();
-      ctx.fillStyle = '#e2e8f0';
-      ctx.strokeStyle = INK.ink;
-      ctx.lineWidth = 2.1;
-      ctx.fillRect(diskCx - diskR - rodL, cy - 8, rodL, 16);
-      ctx.strokeRect(diskCx - diskR - rodL, cy - 8, rodL, 16);
-      ctx.fillStyle = INK.blueFill;
-      ctx.beginPath();
-      ctx.arc(diskCx, cy, diskR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = INK.emerald;
-      ctx.beginPath();
-      ctx.moveTo(diskCx - diskR, lerp(cy, 52, preFrac));
-      ctx.lineTo(diskCx - diskR, lerp(cy, H - 52, preFrac));
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = INK.ink;
-      ctx.font = '800 11px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('Rod M', diskCx - diskR - rodL / 2, cy - 16);
-      ctx.fillText('Disk M', diskCx, cy + 4);
-      ctx.restore();
-    } else if (subtype === 'square_frame') {
-      // 4 rods (or 4 corner spheres) forming square frame of side L about vertical symmetry axis
-      var side = 156;
-      var sx0 = cx - side / 2, sy0 = cy - side / 2;
-      ctx.save();
-      ctx.strokeStyle = INK.ink;
-      ctx.lineWidth = vCfg.cornerSpheres ? 2.0 : 8;
-      ctx.strokeRect(sx0, sy0, side, side);
-      if (vCfg.cornerSpheres) {
-        [[sx0, sy0], [sx0 + side, sy0], [sx0, sy0 + side], [sx0 + side, sy0 + side]].forEach(function (pt) {
-          ctx.fillStyle = INK.redFill;
-          ctx.beginPath();
-          ctx.arc(pt[0], pt[1], 14, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = INK.ink;
-          ctx.font = '800 10.5px "JetBrains Mono", monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText('m', pt[0], pt[1] + 4);
-        });
-      }
-      ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = INK.emerald;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(cx, lerp(cy, 44, preFrac));
-      ctx.lineTo(cx, lerp(cy, H - 44, preFrac));
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = INK.emerald;
-      ctx.font = '800 11px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('Axis (dist L/2 to sides)', cx, 36);
-      ctx.restore();
-    } else if (subtype === 'rect_plate') {
-      var pw = 230, ph = 110;
-      var axX = vCfg.axisFrac != null ? lerp(cx - pw / 2 + 12, cx + pw / 2 - 12, vCfg.axisFrac) : cx;
-      var axY = vCfg.axisYFrac != null ? lerp(cy - ph / 2 + 12, cy + ph / 2 - 12, vCfg.axisYFrac) : cy;
-      ctx.save();
-      ctx.fillStyle = INK.blueFill;
-      ctx.strokeStyle = INK.ink;
-      ctx.lineWidth = 2.2;
-      ctx.fillRect(cx - pw / 2, cy - ph / 2, pw, ph);
-      ctx.strokeRect(cx - pw / 2, cy - ph / 2, pw, ph);
-      drawCMMarker(ctx, cx, cy, 'CM');
-      drawPivotDot(ctx, axX, axY, 7, vCfg.axisLabel || 'Axis');
-      if (Math.abs(axX - cx) > 6 || Math.abs(axY - cy) > 6) {
-        drawArrow(ctx, cx, cy, lerp(cx, axX, preFrac), lerp(cy, axY, preFrac), INK.red, 'd', { head: 6 });
-      }
-      ctx.restore();
-    } else if (subtype === 'hanging_pendulums') {
-      // Three equal-mass objects X, Y, Z hanging from top pivots (APPC PC Q13)
-      var topPivY = 82, bodyH = 148;
-      var swing = t <= freezeT ? 0 : Math.sin(easeInOut((t - freezeT) / (1 - freezeT)) * Math.PI * 0.5) * 0.22;
-      [
-        { x: W * 0.25, label: 'Obj X', cmFrac: 0.5, bulbTop: false, bulbBot: false, col: INK.blueFill },
-        { x: W * 0.50, label: 'Obj Y', cmFrac: 0.26, bulbTop: true, bulbBot: false, col: INK.emeraldFill },
-        { x: W * 0.75, label: 'Obj Z', cmFrac: 0.78, bulbTop: false, bulbBot: true, col: INK.redFill }
-      ].forEach(function (ob) {
-        ctx.save();
-        ctx.translate(ob.x, topPivY);
-        ctx.rotate(swing);
-        ctx.fillStyle = ob.col;
-        ctx.strokeStyle = INK.ink;
-        ctx.lineWidth = 2;
-        ctx.fillRect(-10, 0, 20, bodyH);
-        ctx.strokeRect(-10, 0, 20, bodyH);
-        if (ob.bulbTop) {
-          ctx.beginPath(); ctx.arc(0, 32, 22, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        }
-        if (ob.bulbBot) {
-          ctx.beginPath(); ctx.arc(0, bodyH - 22, 24, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        }
-        drawCMMarker(ctx, 0, bodyH * ob.cmFrac, 'CM');
-        ctx.fillStyle = INK.ink;
-        ctx.font = '800 11px Inter, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(ob.label, 0, bodyH + 22);
-        ctx.restore();
-        drawPivotDot(ctx, ob.x, topPivY, 5);
-      });
-    } else if (subtype === 'hanging_cone') {
-      // Non-uniform narrow cone hanging point-up from tip pivot at x=0 (APPC 5.4 Q3)
-      var tipY = 74, baseY = H - 54;
-      ctx.save();
-      ctx.fillStyle = INK.blueFill;
-      ctx.strokeStyle = INK.ink;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(cx, tipY);
-      ctx.lineTo(cx - 58, baseY);
-      ctx.lineTo(cx + 58, baseY);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      // Slice element dm at distance x
-      var sliceY = lerp(tipY + 30, baseY - 24, preFrac);
-      var halfW = ((sliceY - tipY) / (baseY - tipY)) * 58;
-      ctx.fillStyle = INK.ochreFill;
-      ctx.strokeStyle = INK.ochre;
-      ctx.fillRect(cx - halfW, sliceY, halfW * 2, 10);
-      ctx.strokeRect(cx - halfW, sliceY, halfW * 2, 10);
+      var dropX = cx + rFrac * R * (dropped ? Math.cos(-th) : 1);
+      var dropY = dropped ? (cy + rFrac * R * Math.sin(-th)) : lerp(cy - R - 22, cy, clamp(u / tDrop, 0, 1));
       ctx.fillStyle = INK.ochre;
-      ctx.font = '800 11px "JetBrains Mono", monospace';
-      ctx.fillText('slice dm at x', cx + halfW + 52, sliceY + 8);
-      drawPivotDot(ctx, cx, tipY, 6, 'Tip Pivot (x=0)');
-      ctx.restore();
-    } else {
-      var rodW = 280;
-      var axisFrac = vCfg.axisFrac != null ? vCfg.axisFrac : 0.5;
-      var axPx = lerp(cx - rodW / 2, cx + rodW / 2, axisFrac);
-      ctx.save();
-      ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = INK.emerald;
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = INK.ink;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(axPx, lerp(cy, 48, preFrac));
-      ctx.lineTo(axPx, lerp(cy, H - 52, preFrac));
+      ctx.arc(dropX, dropY, 7.5, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = INK.emerald;
-      ctx.font = '800 11px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(formatPhysicsText(vCfg.axisLabel || 'Rotation Axis'), axPx, 40);
+      drawCurvedSpinArc(ctx, cx, cy, R + 11, -Math.PI * 0.7, true, dropped ? INK.red : INK.blue, dropped ? 'ω_f' : 'ω₀', W, H);
+      ctx.restore();
 
+      // Right step graph ω(t)
+      var gx = Math.round(W * 0.52), gw = W - gx - 18, gy = 50, gh = H - gy - 26;
+      ctx.save();
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#cbd5e1';
+      roundRect(ctx, gx, gy, gw, gh, 8);
+      ctx.fill();
+      ctx.stroke();
+      var pL = gx + 32, pR = gx + gw - 16, pT = gy + 26, pB = gy + gh - 20;
+      var yHigh = lerp(pB, pT, 0.80);
+      var yLow = lerp(pB, pT, 0.80 / ratioI);
+      var xStep = lerp(pL, pR, tDrop / MAX_SIM_TIME);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.moveTo(pL, pT); ctx.lineTo(pL, pB); ctx.lineTo(pR, pB);
+      ctx.stroke();
+      ctx.strokeStyle = INK.blue;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(pL, yHigh);
+      ctx.lineTo(xStep, yHigh);
+      ctx.lineTo(xStep, yLow);
+      ctx.lineTo(pR, yLow);
+      ctx.stroke();
+      var dotX = lerp(pL, pR, u / MAX_SIM_TIME);
+      ctx.fillStyle = INK.red;
+      ctx.beginPath();
+      ctx.arc(dotX, dropped ? yLow : yHigh, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = INK.ink;
+      ctx.font = '800 10.5px Inter, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(isOut ? 'ω drops cleanly when clay sticks at r' : 'Live Disk Speed Before & After Clay Drop', gx + 12, gy + 14);
+      ctx.restore();
+
+      var clayHud = [
+        { text: 'I increases by +' + Math.round((ratioI - 1) * 100) + '% ⇒ ω_f = ω₀ · I₀ / (I₀ + m·r²)', color: INK.emerald }
+      ];
+      drawReadoutHUD(ctx, (scene && scene.hudLines) || clayHud, 12, 10, state, scene, W, H);
+    } else if (subMode === 'cue_strike') {
+      var yTable = H - 36;
+      var radB = Math.min(22, H * 0.075);
+      var hitFrac = hitHeight === 'below' ? -0.55 : (hitHeight === 'above' ? 0.40 : 0.0);
+      var uN = u / MAX_SIM_TIME;
+      var xBall = lerp(W * 0.18, W * 0.82, uN);
+      var yBall = yTable - radB;
+
+      // Exact physics: cue hit at h = hitFrac * R imparts w0 / (v0/R) = 2.5 * hitFrac (solid sphere I = 2/5 MR^2)
+      var slipDone = hitHeight === 'above'; // exact sweet spot (h = +2/5 R) rolls without slipping immediately!
+      var isConverging = !slipDone && uN < 0.72;
+      var rotB = hitHeight === 'below' ? (-uN * 6 + uN * uN * 14) : (uN * 12);
+
+      ctx.save();
       ctx.fillStyle = '#e2e8f0';
       ctx.strokeStyle = INK.ink;
-      ctx.lineWidth = 2;
-      ctx.fillRect(cx - rodW / 2, cy - 6, rodW, 12);
-      ctx.strokeRect(cx - rodW / 2, cy - 6, rodW, 12);
+      ctx.fillRect(30, yTable, W - 60, 10);
+      ctx.strokeRect(30, yTable, W - 60, 10);
 
-      var nodes = vCfg.nodes || scene.nodes || [{ pos: 0, m: 'm' }, { pos: 1, m: '2m' }];
-      nodes.forEach(function (nd, idx) {
-        var nx = lerp(cx - rodW / 2, cx + rodW / 2, nd.pos);
-        var radN = clamp(14 + (nd.size || 1) * 5, 14, 28);
-        ctx.fillStyle = idx % 2 === 0 ? INK.blueFill : INK.redFill;
-        ctx.beginPath();
-        ctx.arc(nx, cy, radN, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = INK.ink;
-        ctx.font = '800 11px "JetBrains Mono", monospace';
-        ctx.fillText(formatPhysicsText(nd.m || 'm'), nx, cy + 4);
-        if (Math.abs(nx - axPx) > 22) {
-          var rxTarget = lerp(axPx, nx, preFrac);
-          drawArrow(ctx, axPx, cy + 36 + idx * 14, rxTarget, cy + 36 + idx * 14, INK.emerald, 'r', { head: 5.5, width: 1.5 });
+      // Cue strike point indicator
+      if (uN < 0.16) {
+        var cueY = yBall - hitFrac * radB;
+        drawArrow(ctx, Math.max(24, xBall - 62), cueY, xBall - radB - 2, cueY, INK.ochre, 'Cue', { head: 7, W: W, H: H });
+      }
+
+      ctx.fillStyle = INK.blueFill;
+      ctx.strokeStyle = INK.ink;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(xBall, yBall, radB, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(xBall, yBall);
+      ctx.lineTo(xBall + radB * Math.cos(rotB), yBall + radB * Math.sin(rotB));
+      ctx.stroke();
+
+      if (state.showVectors) {
+        drawArrow(ctx, xBall, yBall, xBall + 34, yBall, INK.blue, 'v_cm', { head: 6.5, W: W, H: H });
+        if (isConverging) {
+          drawArrow(ctx, xBall + 4, yTable - 4, xBall - 24, yTable - 4, INK.red, 'f_k', { head: 6, W: W, H: H });
         }
-      });
-
-      if (state.showCM) drawCMMarker(ctx, cx, cy, 'CM');
+      }
       ctx.restore();
-    }
 
-    drawReadoutHUD(ctx, vCfg.hudLines || scene.hudLines, 14, 12, state, scene);
-    drawPredictionOverlay(ctx, W, t, freezeT, isOut);
-  }
+      // Top-right mini convergence graph v(t) & ωR(t)
+      var cgx = Math.round(W * 0.56), cgw = W - cgx - 18, cgy = 44, cgh = Math.max(76, H * 0.38);
+      ctx.save();
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#cbd5e1';
+      roundRect(ctx, cgx, cgy, cgw, cgh, 8);
+      ctx.fill();
+      ctx.stroke();
+      var cpL = cgx + 24, cpR = cgx + cgw - 16, cpT = cgy + 22, cpB = cgy + cgh - 12;
+      var wInit = hitHeight === 'below' ? lerp(cpB, cpT, 0.18) : (hitHeight === 'above' ? lerp(cpB, cpT, 0.72) : cpB);
+      var vFinalY = lerp(cpB, cpT, hitHeight === 'below' ? 0.48 : 0.72);
+      var xConv = hitHeight === 'above' ? cpL : lerp(cpL, cpR, 0.72);
+      ctx.strokeStyle = INK.blue;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cpL, lerp(cpB, cpT, 0.85));
+      ctx.lineTo(xConv, vFinalY);
+      ctx.lineTo(cpR, vFinalY);
+      ctx.stroke();
+      ctx.strokeStyle = INK.emerald;
+      ctx.beginPath();
+      ctx.moveTo(cpL, wInit);
+      ctx.lineTo(xConv, vFinalY);
+      ctx.lineTo(cpR, vFinalY);
+      ctx.stroke();
+      ctx.fillStyle = INK.ink;
+      ctx.font = '800 9.5px Inter, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(isOut ? 'v_cm & ωR converge at rolling!' : 'Translational (Blue) vs Spin Speed (Green)', cgx + 10, cgy + 12);
+      ctx.restore();
 
-  // =========================================================================
-  // TEMPLATE 6: TURNTABLE_ROD_SPRING
-  // =========================================================================
-  function renderTurntableRodSpring(ctx, W, H, scene, t, state) {
-    drawPaperGrid(ctx, W, H);
-    var vIdx = state.variantIndex || 0;
-    var vCfg = (scene.variants && scene.variants[vIdx]) ? scene.variants[vIdx] : scene;
-    var freezeT = scene.freezeT != null ? scene.freezeT : 0.30;
-    var isOut = state.mode === 'outcome';
-    var cx = W * 0.45, cy = H * 0.54;
-    var Rplat = 128;
-    var dPx = Rplat / 2;
-
-    var preFrac = clamp(t / freezeT, 0, 1);
-    var rotAng, ext;
-    if (vCfg.isFbdTop) {
-      rotAng = -Math.PI / 2;
-      ext = dPx;
-    } else if (t <= freezeT) {
-      rotAng = -Math.PI / 2 - 0.5 * preFrac * preFrac * 2.2;
-      ext = lerp(dPx * 0.5, dPx, preFrac * preFrac);
+      var cueHud = [
+        { text: hitHeight === 'above' ? 'Sweet spot h = ⅖R ⇒ instant rolling without slipping!' : 'f_k slows v_cm and spins up ω until v_cm = ω·R', color: INK.emerald }
+      ];
+      drawReadoutHUD(ctx, (scene && scene.hudLines) || cueHud, 12, 10, state, scene, W, H);
     } else {
-      rotAng = -Math.PI / 2 - 1.1 - (t - freezeT) * 6.5;
-      ext = dPx;
+      // Turntable sliding block + radial spring/force
+      var cxT = W * 0.28, cyT = H * 0.56;
+      var R_T = Math.min(H * 0.27, W * 0.145);
+      var thT = -u * 2.2;
+      var bx = cxT + rFrac * R_T * Math.cos(thT);
+      var by = cyT + rFrac * R_T * Math.sin(thT);
+
+      ctx.save();
+      ctx.fillStyle = INK.blueFill;
+      ctx.strokeStyle = INK.ink;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(cxT, cyT, R_T, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      drawSpring(ctx, cxT, cyT, bx, by, 5, 4.5, INK.ochre);
+      ctx.translate(bx, by);
+      ctx.rotate(thT);
+      ctx.fillStyle = INK.redFill;
+      ctx.strokeStyle = INK.ink;
+      roundRect(ctx, -9, -9, 18, 18, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      drawPivotDot(ctx, cxT, cyT, 4.5);
+
+      if (state.showVectors) {
+        var acL = clamp(12 + rFrac * 18, 10, 28);
+        drawArrow(ctx, bx, by, bx - acL * Math.cos(thT), by - acL * Math.sin(thT), INK.red, 'a_c', { head: 6, W: W, H: H });
+        var vL = clamp(12 + rFrac * 18, 10, 28);
+        drawArrow(ctx, bx, by, bx + vL * Math.sin(thT), by - vL * Math.cos(thT), INK.blue, 'v = ωr', { head: 6, W: W, H: H });
+      }
+
+      // Right bar gauge for I(r) and a_c = ω²r
+      var tx = Math.round(W * 0.56), tw = W - tx - 18, ty = 56, thB = H - ty - 28;
+      ctx.save();
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#cbd5e1';
+      roundRect(ctx, tx, ty, tw, thB, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = INK.ink;
+      ctx.font = '800 10.5px Inter, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('Radial Distance (r / R = ' + rFrac.toFixed(2) + ')', tx + 14, ty + 24);
+      ctx.fillStyle = '#e2e8f0';
+      roundRect(ctx, tx + 14, ty + 34, tw - 28, 16, 5);
+      ctx.fill();
+      ctx.fillStyle = INK.emerald;
+      roundRect(ctx, tx + 14, ty + 34, (tw - 28) * rFrac, 16, 5);
+      ctx.fill();
+      ctx.fillStyle = INK.ink;
+      ctx.fillText(isOut ? 'System Rotational Inertia (I_disk + m·r²)' : 'Resistance to Spin Change', tx + 14, ty + thB * 0.56);
+      ctx.fillStyle = '#e2e8f0';
+      roundRect(ctx, tx + 14, ty + thB * 0.56 + 10, tw - 28, 16, 5);
+      ctx.fill();
+      ctx.fillStyle = INK.red;
+      roundRect(ctx, tx + 14, ty + thB * 0.56 + 10, (tw - 28) * (0.25 + 0.75 * rFrac * rFrac), 16, 5);
+      ctx.fill();
+      ctx.restore();
+
+      var ttHud = [
+        { text: 'v = ω·r and a_c = ω²·r both grow linearly with r', color: INK.blue },
+        { text: 'Moving block outward raises total I = I_0 + m·r²', color: INK.emerald }
+      ];
+      drawReadoutHUD(ctx, (scene && scene.hudLines) || ttHud, 12, 10, state, scene, W, H);
     }
-
-    ctx.save();
-    ctx.fillStyle = INK.blueFill;
-    ctx.strokeStyle = INK.ink;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(cx, cy, Rplat, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    var rEndX = cx + dPx * Math.cos(rotAng), rEndY = cy + dPx * Math.sin(rotAng);
-    var blkDist = dPx + ext;
-    var bx = cx + blkDist * Math.cos(rotAng), by = cy + blkDist * Math.sin(rotAng);
-
-    ctx.strokeStyle = INK.ink;
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(rEndX, rEndY);
-    ctx.stroke();
-
-    drawSpring(ctx, rEndX, rEndY, bx, by, 6, 5, INK.ochre);
-    ctx.fillStyle = INK.redFill;
-    ctx.strokeStyle = INK.ink;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(bx, by, 12, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    drawPivotDot(ctx, cx, cy, 5);
-    drawCurvedSpinArc(ctx, cx, cy, Rplat + 14, -Math.PI * 0.85, true, INK.emerald, vCfg.isFbdTop ? 'ω = const' : (t <= freezeT ? 'Spinning up' : 'ω = const'));
-    if (isOut || vCfg.isFbdTop) {
-      drawArrow(ctx, bx, by, lerp(bx, cx, 0.45), lerp(by, cy, 0.45), INK.red, isOut ? 'F_s = mω²(2d)' : 'F_s', {});
-    }
-    ctx.restore();
-
-    drawReadoutHUD(ctx, vCfg.hudLines || scene.hudLines, 14, 12, state, scene);
-    drawPredictionOverlay(ctx, W, t, freezeT, isOut);
   }
 
-  var RENDERERS = {
-    spinning_disk_points: renderSpinningDiskPoints,
-    belt_gears_rolling: renderBeltGearsRolling,
-    pulley_hanging_block: renderPulleyHangingBlock,
-    torque_rod_pivot: renderTorqueRodPivot,
-    inertia_mass_rig: renderInertiaMassRig,
-    turntable_rod_spring: renderTurntableRodSpring
+  // ============================================================================
+  // LAB DEFINITIONS (Controls, Modes & Neutral Default Parameters)
+  // ============================================================================
+
+  var LABS = {
+    disk_kinematics: {
+      id: 'disk_kinematics',
+      render: renderDiskKinematics,
+      defaults: { w0: 2.0, alpha: 1.0, rFrac: 0.75 },
+      controls: [
+        { key: 'w0', type: 'range', label: 'Initial ω₀', min: -4.0, max: 4.0, step: 0.5, unit: ' rad/s' },
+        { key: 'alpha', type: 'range', label: 'Angular α', min: -2.5, max: 2.5, step: 0.25, unit: ' rad/s²' },
+        { key: 'rFrac', type: 'range', label: 'Point P Radius', min: 0.25, max: 0.95, step: 0.05, unit: ' R' }
+      ]
+    },
+    coupled_motion: {
+      id: 'coupled_motion',
+      render: renderCoupledMotion,
+      defaults: { subMode: 'belt', ratio: 1.75, inclineDeg: 20, rollShape: 'sphere' },
+      controls: [
+        { key: 'subMode', type: 'pills', label: 'System', options: [{ v: 'belt', l: 'Belt' }, { v: 'gears', l: 'Meshed Gears' }, { v: 'ramp', l: 'Rolling Ramp' }] },
+        { key: 'ratio', type: 'range', label: 'R₁ / R₂', min: 0.5, max: 2.0, step: 0.25, unit: '×', when: function (p) { return p.subMode !== 'ramp'; } },
+        { key: 'inclineDeg', type: 'range', label: 'Incline θ', min: 12, max: 32, step: 2, unit: '°', when: function (p) { return p.subMode === 'ramp'; } },
+        { key: 'rollShape', type: 'pills', label: 'Shape', options: [{ v: 'sphere', l: 'Sphere' }, { v: 'disk', l: 'Disk' }, { v: 'hoop', l: 'Hoop' }], when: function (p) { return p.subMode === 'ramp'; } }
+      ]
+    },
+    torque_lever_lab: {
+      id: 'torque_lever_lab',
+      render: renderTorqueLeverLab,
+      defaults: { subMode: 'free', rFrac: 0.75, angleDeg: 60, forceMag: 1.25 },
+      controls: [
+        { key: 'subMode', type: 'pills', label: 'Mode', options: [{ v: 'free', l: 'Free Spin' }, { v: 'balance', l: 'Equilibrium' }] },
+        { key: 'rFrac', type: 'range', label: 'Distance r', min: 0.20, max: 1.00, step: 0.05, unit: ' L' },
+        { key: 'angleDeg', type: 'range', label: 'Angle θ', min: 0, max: 180, step: 5, unit: '°' },
+        { key: 'forceMag', type: 'range', label: 'Force F', min: 0.5, max: 2.0, step: 0.25, unit: ' F₀' }
+      ]
+    },
+    inertia_lab: {
+      id: 'inertia_lab',
+      render: renderInertiaLab,
+      defaults: { subMode: 'masses', rFrac: 0.70, axisShift: 0.20, massScale: 1.0 },
+      controls: [
+        { key: 'subMode', type: 'pills', label: 'Setup', options: [{ v: 'masses', l: 'Two Masses' }, { v: 'parallel_axis', l: 'Shift Axis d' }, { v: 'shapes', l: 'Shape Compare' }] },
+        { key: 'rFrac', type: 'range', label: 'Mass Radius r', min: 0.20, max: 0.95, step: 0.05, unit: ' R', when: function (p) { return p.subMode === 'masses'; } },
+        { key: 'axisShift', type: 'range', label: 'Axis Shift d', min: 0.0, max: 0.50, step: 0.05, unit: ' L', when: function (p) { return p.subMode === 'parallel_axis'; } },
+        { key: 'massScale', type: 'range', label: 'Mass M', min: 0.5, max: 2.0, step: 0.25, unit: ' M₀' }
+      ]
+    },
+    pulley_dynamics: {
+      id: 'pulley_dynamics',
+      render: renderPulleyDynamics,
+      defaults: { subMode: 'single', radiusR: 1.0, pulleyMass: 2.0, hangMass: 1.0 },
+      controls: [
+        { key: 'subMode', type: 'pills', label: 'System', options: [{ v: 'single', l: 'Single Pulley' }, { v: 'compare', l: 'Compare R_A / R_B' }, { v: 'unroll', l: 'Paper Rolls' }] },
+        { key: 'radiusR', type: 'range', label: 'Radius R', min: 0.6, max: 1.6, step: 0.1, unit: ' R₀', when: function (p) { return p.subMode !== 'unroll'; } },
+        { key: 'pulleyMass', type: 'range', label: 'Pulley Mass M', min: 0.0, max: 4.0, step: 0.5, unit: ' m₀', when: function (p) { return p.subMode === 'single'; } },
+        { key: 'hangMass', type: 'range', label: 'Hanging m', min: 0.5, max: 3.0, step: 0.25, unit: ' m₀', when: function (p) { return p.subMode === 'single'; } }
+      ]
+    },
+    impulse_coupling: {
+      id: 'impulse_coupling',
+      render: renderImpulseCoupling,
+      defaults: { subMode: 'clay_drop', rFrac: 0.75, hitHeight: 'center' },
+      controls: [
+        { key: 'subMode', type: 'pills', label: 'System', options: [{ v: 'clay_drop', l: 'Clay Drop' }, { v: 'cue_strike', l: 'Cue Strike' }, { v: 'turntable_slide', l: 'Turntable' }] },
+        { key: 'rFrac', type: 'range', label: 'Radius r', min: 0.20, max: 0.95, step: 0.05, unit: ' R', when: function (p) { return p.subMode !== 'cue_strike'; } },
+        { key: 'hitHeight', type: 'pills', label: 'Strike Height', options: [{ v: 'below', l: 'Below CM' }, { v: 'center', l: 'At CM' }, { v: 'above', l: 'Sweet Spot (+⅖R)' }], when: function (p) { return p.subMode === 'cue_strike'; } }
+      ]
+    }
   };
 
-  // Dynamic Registry populated by per-unit data packs (data/scenes/unit5.js, etc.)
+  var RENDERERS = {};
+  Object.keys(LABS).forEach(function (k) {
+    RENDERERS[k] = LABS[k].render;
+  });
+
+  // ============================================================================
+  // CATALOG REGISTRY & MODAL ENGINE
+  // ============================================================================
+
   var SCENE_CATALOG = {};
 
   function registerUnitScenes(entries) {
-    if (!entries || typeof entries !== 'object') return 0;
-    var n = 0;
-    Object.keys(entries).forEach(function (k) {
-      if (entries[k]) {
-        SCENE_CATALOG[k] = entries[k];
-        n++;
+    if (!entries || typeof entries !== 'object') return;
+    Object.keys(entries).forEach(function (qid) {
+      var entry = entries[qid];
+      if (!entry) return;
+      // Preserve explicit lab name or fall back safely
+      if (!entry.lab && entry.template && LABS[entry.template]) {
+        entry.lab = entry.template;
       }
+      SCENE_CATALOG[qid] = entry;
     });
-    return n;
   }
 
-  // =========================================================================
-  // MODAL DOM + PLAYBACK + KEYBOARD SHORTCUTS + TEACHER STEPPER
-  // =========================================================================
-
   var modalEl = null;
-  var canvasEl = null;
   var rafId = null;
   var keyListenerAttached = false;
   var activeState = {
     questionId: null,
     scene: null,
-    mode: 'outcome',
+    lab: null,
+    mode: 'setup',
     allowModeToggle: false,
     sequence: null,
     seqIndex: -1,
+    simTime: 0,
     playing: true,
-    t: 0,
     speed: 1,
-    showCM: false,
-    variantIndex: 0,
+    showVectors: true,
+    params: {},
     lastTs: 0,
     onClose: null
   };
 
+  function getDefaultParamsForScene(scene, lab) {
+    var out = {};
+    var d = lab.defaults || {};
+    Object.keys(d).forEach(function (k) { out[k] = d[k]; });
+    if (scene && scene.defaultMode != null) out.subMode = scene.defaultMode;
+    if (scene && scene.defaultParams && typeof scene.defaultParams === 'object') {
+      Object.keys(scene.defaultParams).forEach(function (k) { out[k] = scene.defaultParams[k]; });
+    }
+    return out;
+  }
+
   function ensureModalStyles() {
-    if (document.getElementById('inkworks-animator-styles')) return;
+    if (document.getElementById('ink-anim-styles')) return;
     var st = document.createElement('style');
-    st.id = 'inkworks-animator-styles';
+    st.id = 'ink-anim-styles';
     st.textContent = [
-      '#ink-anim-backdrop { position: fixed; inset: 0; z-index: 99990; background: rgba(2, 6, 23, 0.82); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; padding: 14px; }',
-      '#ink-anim-backdrop.open { display: flex; }',
-      '#ink-anim-dialog { width: 100%; max-width: 820px; max-height: 94vh; overflow-y: auto; background: #0f172a; border: 1px solid #334155; border-radius: 18px; box-shadow: 0 25px 60px rgba(0,0,0,0.65); color: #e2e8f0; font-family: Inter, system-ui, sans-serif; }',
-      '#ink-anim-canvas { width: 100%; height: min(350px, 46vh); min-height: 230px; display: block; border-radius: 10px; }',
-      '.ink-btn { border: 1px solid #334155; background: #1e293b; color: #e2e8f0; border-radius: 9px; padding: 6px 11px; font-size: 12px; font-weight: 700; cursor: pointer; transition: all 0.15s; }',
-      '.ink-btn:hover:not(:disabled) { border-color: #38bdf8; color: #fff; }',
-      '.ink-btn.active { background: #0284c7; border-color: #38bdf8; color: #fff; }',
-      '.ink-btn:disabled { opacity: 0.4; cursor: not-allowed; }'
-    ].join('\n');
+      '#ink-anim-backdrop{position:fixed;inset:0;z-index:9999;background:rgba(4,7,16,0.84);backdrop-filter:blur(7px);display:none;align-items:center;justify-content:center;padding:12px;}',
+      '#ink-anim-backdrop.open{display:flex;}',
+      '#ink-anim-dialog{width:min(920px,95vw);max-height:92vh;background:#0b1120;border:1px solid #334155;border-radius:18px;box-shadow:0 28px 70px rgba(0,0,0,0.72);overflow:hidden;color:#f1f5f9;font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;}',
+      '#ink-anim-body{flex:1 1 auto;overflow-y:auto;min-height:0;padding:12px 16px;background:#0f172a;}',
+      '#ink-anim-canvas{width:100%;height:clamp(235px,38vh,330px);border-radius:12px;border:1px solid #cbd5e1;display:block;background:#f8f9fb;}',
+      '#ink-anim-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px 12px;margin-top:10px;border-radius:12px;background:#090d16;border:1px solid #1e293b;}',
+      '.ink-ctrl-group{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:700;color:#cbd5e1;}',
+      '.ink-ctrl-group input[type=range]{width:105px;accent-color:#06b6d4;cursor:pointer;}',
+      '.ink-ctrl-val{min-width:54px;font-family:"JetBrains Mono",monospace;font-size:11px;color:#38bdf8;font-weight:800;}',
+      '.ink-pill{padding:4px 9px;border-radius:7px;border:1px solid #334155;background:#1e293b;color:#cbd5e1;font-size:11px;font-weight:700;cursor:pointer;transition:all 120ms;}',
+      '.ink-pill.active{background:#0284c7;border-color:#38bdf8;color:#fff;}',
+      '.ink-btn{padding:5px 11px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;font-size:11.5px;font-weight:700;cursor:pointer;transition:all 120ms;}',
+      '.ink-btn:hover:not(:disabled){background:#334155;border-color:#64748b;}',
+      '.ink-btn:disabled{opacity:0.42;cursor:not-allowed;}',
+      '.ink-btn.active{background:#0284c7;border-color:#38bdf8;color:#fff;}'
+    ].join('');
     document.head.appendChild(st);
+  }
+
+  function renderParameterControls() {
+    var box = document.getElementById('ink-anim-controls');
+    if (!box || !activeState.lab) return;
+    box.innerHTML = '';
+
+    var ctrls = activeState.lab.controls || [];
+    ctrls.forEach(function (ctrl) {
+      if (typeof ctrl.when === 'function' && !ctrl.when(activeState.params)) return;
+      var wrap = document.createElement('div');
+      wrap.className = 'ink-ctrl-group';
+
+      var lbl = document.createElement('span');
+      lbl.textContent = formatPhysicsText(ctrl.label) + ':';
+      wrap.appendChild(lbl);
+
+      if (ctrl.type === 'pills') {
+        var pillRow = document.createElement('div');
+        pillRow.style.cssText = 'display:flex;gap:4px;flex-wrap:wrap;';
+        ctrl.options.forEach(function (opt) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'ink-pill' + (activeState.params[ctrl.key] === opt.v ? ' active' : '');
+          b.textContent = formatPhysicsText(opt.l);
+          b.addEventListener('click', function () {
+            activeState.params[ctrl.key] = opt.v;
+            renderParameterControls();
+            drawFrame();
+          });
+          pillRow.appendChild(b);
+        });
+        wrap.appendChild(pillRow);
+      } else if (ctrl.type === 'range') {
+        var inp = document.createElement('input');
+        inp.type = 'range';
+        inp.min = String(ctrl.min);
+        inp.max = String(ctrl.max);
+        inp.step = String(ctrl.step);
+        inp.value = String(activeState.params[ctrl.key]);
+
+        var valSpan = document.createElement('span');
+        valSpan.className = 'ink-ctrl-val';
+        var decimals = String(ctrl.step).indexOf('.') >= 0 ? String(ctrl.step).split('.')[1].length : 0;
+        valSpan.textContent = Number(inp.value).toFixed(decimals) + (ctrl.unit || '');
+
+        inp.addEventListener('input', function () {
+          var v = Number(inp.value);
+          activeState.params[ctrl.key] = v;
+          valSpan.textContent = v.toFixed(decimals) + (ctrl.unit || '');
+          drawFrame();
+        });
+        wrap.appendChild(inp);
+        wrap.appendChild(valSpan);
+      }
+      box.appendChild(wrap);
+    });
+
+    var resetParamsBtn = document.createElement('button');
+    resetParamsBtn.type = 'button';
+    resetParamsBtn.className = 'ink-btn';
+    resetParamsBtn.style.marginLeft = 'auto';
+    resetParamsBtn.textContent = '↺ Reset Params';
+    resetParamsBtn.addEventListener('click', function () {
+      activeState.params = getDefaultParamsForScene(activeState.scene, activeState.lab);
+      activeState.simTime = 0;
+      renderParameterControls();
+      drawFrame();
+    });
+    box.appendChild(resetParamsBtn);
+  }
+
+  function syncPlayButton() {
+    var btn = document.getElementById('ink-anim-play');
+    if (btn) btn.textContent = activeState.playing ? '❚❚ Pause' : '▶ Play';
+  }
+
+  function drawFrame() {
+    var canvas = document.getElementById('ink-anim-canvas');
+    if (!canvas || !activeState.lab || !activeState.scene) return;
+    var rect = canvas.getBoundingClientRect();
+    var cssW = Math.max(320, Math.round(rect.width || 760));
+    var cssH = Math.max(230, Math.round(rect.height || 310));
+    var dpr = Math.min(2, global.devicePixelRatio || 1);
+    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+    }
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    activeState.lab.render(ctx, cssW, cssH, activeState.scene, activeState.simTime, activeState);
+
+    var scrub = document.getElementById('ink-anim-scrubber');
+    var readout = document.getElementById('ink-anim-treadout');
+    if (scrub) scrub.value = Math.round(activeState.simTime * 100);
+    if (readout) readout.textContent = activeState.simTime.toFixed(2) + 's';
+  }
+
+  function loop(ts) {
+    if (!modalEl || !modalEl.classList.contains('open')) return;
+    if (!activeState.lastTs) activeState.lastTs = ts;
+    var dt = Math.min(0.05, (ts - activeState.lastTs) / 1000);
+    activeState.lastTs = ts;
+
+    if (activeState.playing && activeState.lab) {
+      activeState.simTime += dt * (activeState.speed || 1);
+      if (activeState.simTime >= MAX_SIM_TIME) {
+        activeState.simTime = 0;
+      }
+      drawFrame();
+    }
+    rafId = global.requestAnimationFrame(loop);
   }
 
   function applyModeToModalUI() {
     if (!modalEl || !activeState.scene) return;
     var scene = activeState.scene;
     var pill = document.getElementById('ink-anim-mode-pill');
+    var teacherToggle = document.getElementById('ink-anim-teacher-toggle');
     var takeawayEl = document.getElementById('ink-anim-takeaway');
-    var stageAfterBtn = document.getElementById('ink-stage-after');
-    var scrub = document.getElementById('ink-anim-scrubber');
-    var swWrap = document.getElementById('ink-anim-teacher-switch');
-    var swSetup = document.getElementById('ink-sw-setup');
-    var swFull = document.getElementById('ink-sw-full');
     var seqNav = document.getElementById('ink-anim-seq-nav');
-    var seqLbl = document.getElementById('ink-seq-label');
-    var seqPrev = document.getElementById('ink-seq-prev');
-    var seqNext = document.getElementById('ink-seq-next');
+    var seqPrev = document.getElementById('ink-anim-seq-prev');
+    var seqNext = document.getElementById('ink-anim-seq-next');
+    var seqLbl = document.getElementById('ink-anim-seq-label');
 
-    if (swWrap) {
-      swWrap.style.display = activeState.allowModeToggle ? 'inline-flex' : 'none';
-      if (swSetup) swSetup.classList.toggle('active', activeState.mode === 'setup');
-      if (swFull) swFull.classList.toggle('active', activeState.mode === 'outcome');
+    if (teacherToggle) {
+      teacherToggle.style.display = activeState.allowModeToggle ? 'inline-flex' : 'none';
+      teacherToggle.textContent = activeState.mode === 'setup' ? 'Teacher: Show Equations' : 'Teacher: Hide Equations';
     }
 
     var hasSeq = activeState.allowModeToggle && Array.isArray(activeState.sequence) && activeState.sequence.length > 1;
@@ -1675,16 +1763,14 @@
     }
 
     if (activeState.mode === 'setup') {
-      pill.textContent = 'Setup Scaffolding';
+      pill.textContent = 'Explore Concept (Full Scaffolding)';
       pill.style.background = 'rgba(217,142,4,0.22)';
       pill.style.color = '#fcd34d';
       pill.style.border = '1px solid rgba(217,142,4,0.5)';
-      stageAfterBtn.disabled = true;
-      scrub.max = Math.round((scene.freezeT || 0.35) * 1000);
-      var obsHtml = '<strong style="color:#fcd34d;">Observe Setup:</strong> ' + formatPhysicsText(scene.setupHint || 'Watch initial physical setup carefully.');
+      var obsHtml = '<strong style="color:#fcd34d;">Explore Concept:</strong> ' + formatPhysicsText(scene.explorePrompt || 'Tweak the parameters above to test how changing variables affects the motion.');
       if (!activeState.allowModeToggle) {
         obsHtml += '<div style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:7px;border-top:1px solid #1e293b;">' +
-          '<span style="color:#94a3b8;font-size:11.5px;">Pick &amp; check your answer (or submit) on the question card to unlock Full Simulation.</span>' +
+          '<span style="color:#94a3b8;font-size:11.5px;">Experiment freely — answer on the question card to unlock quantitative equations.</span>' +
           '<button type="button" id="ink-anim-answer-btn" class="ink-btn" style="background:#b45309;border-color:#f59e0b;color:#fff;">✓ Back to Answer Question</button>' +
           '</div>';
       }
@@ -1692,16 +1778,15 @@
       var ansBtn = document.getElementById('ink-anim-answer-btn');
       if (ansBtn) ansBtn.addEventListener('click', closeModal);
     } else {
-      pill.textContent = 'Full Physics Simulation';
+      pill.textContent = 'Interactive Concept Sim';
       pill.style.background = 'rgba(11,135,112,0.22)';
       pill.style.color = '#5eead4';
       pill.style.border = '1px solid rgba(11,135,112,0.5)';
-      stageAfterBtn.disabled = false;
-      scrub.max = 1000;
       takeawayEl.innerHTML = '<strong style="color:#5eead4;">Physics Takeaway:</strong> ' + formatPhysicsText(scene.outcomeNote || '');
     }
+
+    renderParameterControls();
     syncPlayButton();
-    renderVariantButtons();
   }
 
   function stepSequence(delta) {
@@ -1725,16 +1810,16 @@
       closeModal();
     } else if (e.key === ' ') {
       e.preventDefault();
-      if (activeState.mode === 'setup' && activeState.t >= ((activeState.scene && activeState.scene.freezeT) || 0.35)) {
-        activeState.t = 0;
-      }
       activeState.playing = !activeState.playing;
       syncPlayButton();
+    } else if (e.key === 'r' || e.key === 'R') {
+      e.preventDefault();
+      activeState.simTime = 0;
+      drawFrame();
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
-      var maxT = activeState.mode === 'setup' ? ((activeState.scene && activeState.scene.freezeT) || 0.35) : 1;
       activeState.playing = false;
-      activeState.t = clamp(activeState.t + (e.key === 'ArrowRight' ? 0.05 : -0.05), 0, maxT);
+      activeState.simTime = clamp(activeState.simTime + (e.key === 'ArrowRight' ? 0.15 : -0.15), 0, MAX_SIM_TIME);
       syncPlayButton();
       drawFrame();
     }
@@ -1751,213 +1836,90 @@
     modalEl.id = 'ink-anim-backdrop';
     modalEl.innerHTML = [
       '<div id="ink-anim-dialog" role="dialog" aria-modal="true">',
-      '  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid #1e293b;background:#090d16;flex-wrap:wrap;">',
+      '  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 16px;border-bottom:1px solid #1e293b;background:#090d16;flex-wrap:wrap;flex-shrink:0;">',
       '    <div>',
       '      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">',
       '        <span id="ink-anim-mode-pill" style="font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:0.06em;padding:2px 8px;border-radius:999px;"></span>',
       '        <span id="ink-anim-subtitle" style="font-size:11px;color:#94a3b8;font-weight:700;"></span>',
       '      </div>',
-      '      <h3 id="ink-anim-title" style="margin:3px 0 0;font-size:16px;font-weight:900;color:#f8fafc;"></h3>',
+      '      <h3 id="ink-anim-title" style="margin:2px 0 0;font-size:15.5px;font-weight:900;color:#f8fafc;"></h3>',
       '    </div>',
-      '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">',
-      '      <div id="ink-anim-seq-nav" style="display:none;align-items:center;gap:4px;background:#0f172a;border:1px solid #334155;border-radius:10px;padding:2px;">',
-      '        <button type="button" id="ink-seq-prev" class="ink-btn" style="padding:4px 8px;font-size:11px;border:none;">← Prev</button>',
-      '        <span id="ink-seq-label" style="font-size:11px;font-weight:800;font-family:monospace;padding:0 6px;color:#cbd5e1;">1 / 1</span>',
-      '        <button type="button" id="ink-seq-next" class="ink-btn" style="padding:4px 8px;font-size:11px;border:none;">Next →</button>',
+      '    <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">',
+      '      <div id="ink-anim-seq-nav" style="display:none;align-items:center;gap:5px;padding-right:6px;border-right:1px solid #1e293b;">',
+      '        <button type="button" id="ink-anim-seq-prev" class="ink-btn">← Prev</button>',
+      '        <span id="ink-anim-seq-label" style="font-size:11px;font-weight:800;color:#94a3b8;min-width:44px;text-align:center;"></span>',
+      '        <button type="button" id="ink-anim-seq-next" class="ink-btn">Next →</button>',
       '      </div>',
-      '      <div id="ink-anim-teacher-switch" style="display:none;background:#0f172a;border:1px solid #334155;border-radius:10px;padding:2px;gap:2px;">',
-      '        <button type="button" id="ink-sw-setup" class="ink-btn" style="padding:4px 9px;font-size:11px;border:none;">Setup</button>',
-      '        <button type="button" id="ink-sw-full" class="ink-btn" style="padding:4px 9px;font-size:11px;border:none;">▶ Full Sim</button>',
-      '      </div>',
-      '      <button type="button" id="ink-anim-close" class="ink-btn" style="padding:6px 12px;">✕ Close</button>',
+      '      <button type="button" id="ink-anim-teacher-toggle" class="ink-btn" style="display:none;background:#1e1b4b;border-color:#6366f1;color:#c7d2fe;"></button>',
+      '      <button type="button" id="ink-anim-close" class="ink-btn">✕ Close</button>',
       '    </div>',
       '  </div>',
-      '  <div id="ink-anim-variants" style="display:none;flex-wrap:wrap;gap:6px;padding:8px 16px;background:#0f172a;border-bottom:1px solid #1e293b;"></div>',
-      '  <div style="padding:12px 16px;background:#0b1120;">',
+      '  <div id="ink-anim-body">',
       '    <canvas id="ink-anim-canvas"></canvas>',
-      '  </div>',
-      '  <div style="padding:10px 16px;background:#090d16;border-top:1px solid #1e293b;display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between;">',
-      '    <div style="display:flex;align-items:center;gap:6px;">',
-      '      <button type="button" id="ink-anim-play" class="ink-btn active">⏸ Pause</button>',
-      '      <button type="button" id="ink-anim-reset" class="ink-btn">↺ Reset</button>',
-      '      <button type="button" id="ink-stage-setup" class="ink-btn">Setup</button>',
-      '      <button type="button" id="ink-stage-impact" class="ink-btn">Event</button>',
-      '      <button type="button" id="ink-stage-after" class="ink-btn">After</button>',
+      '    <div id="ink-anim-controls"></div>',
+      '    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:9px;">',
+      '      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">',
+      '        <button type="button" id="ink-anim-play" class="ink-btn active">❚❚ Pause</button>',
+      '        <button type="button" id="ink-anim-reset-t" class="ink-btn">↺ Reset Time</button>',
+      '      </div>',
+      '      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">',
+      '        <button type="button" class="ink-btn ink-spd" data-spd="0.25">0.25×</button>',
+      '        <button type="button" class="ink-btn ink-spd" data-spd="0.5">0.5×</button>',
+      '        <button type="button" class="ink-btn ink-spd active" data-spd="1">1×</button>',
+      '        <button type="button" id="ink-anim-vectors" class="ink-btn active">Vectors</button>',
+      '      </div>',
       '    </div>',
-      '    <div style="display:flex;align-items:center;gap:6px;">',
-      '      <button type="button" class="ink-btn ink-spd" data-spd="0.25">0.25×</button>',
-      '      <button type="button" class="ink-btn ink-spd" data-spd="0.5">0.5×</button>',
-      '      <button type="button" class="ink-btn ink-spd active" data-spd="1">1×</button>',
-      '      <button type="button" id="ink-anim-cm" class="ink-btn">◎ Vectors / CM</button>',
+      '    <div style="display:flex;align-items:center;gap:10px;margin-top:8px;">',
+      '      <input id="ink-anim-scrubber" type="range" min="0" max="400" value="0" style="flex:1;accent-color:#06b6d4;cursor:pointer;">',
+      '      <span id="ink-anim-treadout" style="font-size:11px;font-weight:800;color:#94a3b8;min-width:44px;text-align:right;">0.00s</span>',
       '    </div>',
       '  </div>',
-      '  <div style="padding:6px 16px 10px;background:#090d16;display:flex;align-items:center;gap:10px;">',
-      '    <input type="range" id="ink-anim-scrubber" min="0" max="1000" value="0" style="flex:1;accent-color:#38bdf8;cursor:pointer;">',
-      '    <span id="ink-anim-treadout" style="font-size:11px;font-family:monospace;color:#94a3b8;width:54px;text-align:right;">0%</span>',
-      '  </div>',
-      '  <div id="ink-anim-takeaway" style="padding:10px 16px;background:#0f172a;border-top:1px solid #1e293b;font-size:12px;line-height:1.45;color:#cbd5e1;"></div>',
+      '  <div id="ink-anim-takeaway" style="padding:10px 16px;border-top:1px solid #1e293b;background:#070b14;font-size:12.5px;color:#cbd5e1;line-height:1.45;flex-shrink:0;"></div>',
       '</div>'
     ].join('');
     document.body.appendChild(modalEl);
 
-    canvasEl = document.getElementById('ink-anim-canvas');
-    document.getElementById('ink-anim-close').addEventListener('click', closeModal);
-    document.getElementById('ink-seq-prev').addEventListener('click', function () { stepSequence(-1); });
-    document.getElementById('ink-seq-next').addEventListener('click', function () { stepSequence(1); });
-    document.getElementById('ink-sw-setup').addEventListener('click', function () {
-      if (!activeState.allowModeToggle) return;
-      activeState.mode = 'setup';
-      activeState.t = 0;
-      activeState.playing = true;
-      applyModeToModalUI();
-      drawFrame();
-    });
-    document.getElementById('ink-sw-full').addEventListener('click', function () {
-      if (!activeState.allowModeToggle) return;
-      activeState.mode = 'outcome';
-      activeState.t = 0;
-      activeState.playing = true;
-      applyModeToModalUI();
-      drawFrame();
-    });
     modalEl.addEventListener('click', function (e) {
       if (e.target === modalEl) closeModal();
     });
+    document.getElementById('ink-anim-close').addEventListener('click', closeModal);
+    document.getElementById('ink-anim-seq-prev').addEventListener('click', function () { stepSequence(-1); });
+    document.getElementById('ink-anim-seq-next').addEventListener('click', function () { stepSequence(1); });
+
     document.getElementById('ink-anim-play').addEventListener('click', function () {
-      if (activeState.mode === 'setup' && activeState.t >= ((activeState.scene && activeState.scene.freezeT) || 0.35)) {
-        activeState.t = 0;
-      }
       activeState.playing = !activeState.playing;
       syncPlayButton();
     });
-    document.getElementById('ink-anim-reset').addEventListener('click', function () {
-      activeState.t = 0;
+    document.getElementById('ink-anim-reset-t').addEventListener('click', function () {
+      activeState.simTime = 0;
       activeState.playing = true;
       syncPlayButton();
       drawFrame();
     });
-    document.getElementById('ink-stage-setup').addEventListener('click', function () {
-      activeState.t = 0.05;
-      activeState.playing = false;
-      syncPlayButton();
-      drawFrame();
-    });
-    document.getElementById('ink-stage-impact').addEventListener('click', function () {
-      var freezeT = (activeState.scene && activeState.scene.freezeT) || 0.35;
-      activeState.t = freezeT;
-      activeState.playing = false;
-      syncPlayButton();
-      drawFrame();
-    });
-    document.getElementById('ink-stage-after').addEventListener('click', function () {
-      if (activeState.mode === 'setup') return;
-      activeState.t = 0.85;
-      activeState.playing = false;
-      syncPlayButton();
-      drawFrame();
-    });
-    Array.prototype.forEach.call(modalEl.querySelectorAll('.ink-spd'), function (btn) {
-      btn.addEventListener('click', function () {
-        activeState.speed = parseFloat(btn.getAttribute('data-spd')) || 1;
-        Array.prototype.forEach.call(modalEl.querySelectorAll('.ink-spd'), function (b) {
-          b.classList.toggle('active', b === btn);
-        });
-      });
-    });
-    document.getElementById('ink-anim-cm').addEventListener('click', function () {
-      activeState.showCM = !activeState.showCM;
-      document.getElementById('ink-anim-cm').classList.toggle('active', activeState.showCM);
-      drawFrame();
-    });
     document.getElementById('ink-anim-scrubber').addEventListener('input', function (e) {
-      var raw = (parseInt(e.target.value, 10) || 0) / 1000;
-      var maxT = activeState.mode === 'setup' ? ((activeState.scene && activeState.scene.freezeT) || 0.35) : 1;
-      activeState.t = Math.min(raw, maxT);
       activeState.playing = false;
+      activeState.simTime = Number(e.target.value) / 100;
       syncPlayButton();
       drawFrame();
     });
-  }
-
-  function syncPlayButton() {
-    var btn = document.getElementById('ink-anim-play');
-    if (!btn) return;
-    btn.textContent = activeState.playing ? '⏸ Pause' : '▶ Play';
-    btn.classList.toggle('active', activeState.playing);
-  }
-
-  function renderVariantButtons() {
-    var box = document.getElementById('ink-anim-variants');
-    if (!box) return;
-    var variants = activeState.scene && activeState.scene.variants;
-    if (!variants || !variants.length || activeState.mode === 'setup') {
-      box.style.display = 'none';
-      box.innerHTML = '';
-      return;
-    }
-    box.style.display = 'flex';
-    box.innerHTML = '';
-    variants.forEach(function (v, idx) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'ink-btn' + (idx === activeState.variantIndex ? ' active' : '');
-      b.textContent = formatPhysicsText(v.label || ('Case ' + (idx + 1)));
-      b.addEventListener('click', function () {
-        activeState.variantIndex = idx;
-        activeState.t = 0;
-        activeState.playing = true;
-        syncPlayButton();
-        renderVariantButtons();
-        drawFrame();
-      });
-      box.appendChild(b);
-    });
-  }
-
-  function drawFrame() {
-    if (!canvasEl || !activeState.scene) return;
-    var dpr = global.devicePixelRatio || 1;
-    var rect = canvasEl.getBoundingClientRect();
-    var cssW = Math.max(320, Math.round(rect.width || 760));
-    var cssH = Math.max(230, Math.round(rect.height || 330));
-    if (canvasEl.width !== cssW * dpr || canvasEl.height !== cssH * dpr) {
-      canvasEl.width = cssW * dpr;
-      canvasEl.height = cssH * dpr;
-    }
-    var ctx = canvasEl.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    var fn = RENDERERS[activeState.scene.template] || renderSpinningDiskPoints;
-    fn(ctx, cssW, cssH, activeState.scene, activeState.t, activeState);
-
-    var scrub = document.getElementById('ink-anim-scrubber');
-    var readout = document.getElementById('ink-anim-treadout');
-    if (scrub) scrub.value = Math.round(activeState.t * 1000);
-    if (readout) readout.textContent = Math.round(activeState.t * 100) + '%';
-  }
-
-  function loop(ts) {
-    if (!modalEl || !modalEl.classList.contains('open')) return;
-    if (!activeState.lastTs) activeState.lastTs = ts;
-    var dt = Math.min(0.05, (ts - activeState.lastTs) / 1000);
-    activeState.lastTs = ts;
-
-    if (activeState.playing && activeState.scene) {
-      var durationSec = 4.5 / (activeState.speed || 1);
-      var maxT = activeState.mode === 'setup' ? (activeState.scene.freezeT || 0.35) : 1.0;
-      activeState.t += dt / durationSec;
-      if (activeState.t >= maxT) {
-        activeState.t = maxT;
-        if (activeState.mode === 'setup') {
-          activeState.playing = false;
-          syncPlayButton();
-        } else {
-          activeState.t = 0;
-        }
-      }
+    document.getElementById('ink-anim-vectors').addEventListener('click', function (e) {
+      activeState.showVectors = !activeState.showVectors;
+      e.target.classList.toggle('active', activeState.showVectors);
       drawFrame();
-    }
-    rafId = global.requestAnimationFrame(loop);
+    });
+    modalEl.querySelectorAll('.ink-spd').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        activeState.speed = Number(btn.dataset.spd) || 1;
+        modalEl.querySelectorAll('.ink-spd').forEach(function (b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+      });
+    });
+    document.getElementById('ink-anim-teacher-toggle').addEventListener('click', function () {
+      if (!activeState.allowModeToggle) return;
+      activeState.mode = activeState.mode === 'setup' ? 'outcome' : 'setup';
+      applyModeToModalUI();
+      drawFrame();
+    });
   }
 
   function hasScene(questionId) {
@@ -1967,28 +1929,31 @@
   function getSceneMeta(questionId) {
     var sc = SCENE_CATALOG[questionId];
     if (!sc) return null;
+    var labName = sc.lab || sc.template;
     return {
       title: sc.title,
       subtitle: sc.subtitle,
-      template: sc.template,
-      variants: sc.variants ? sc.variants.length : 1
+      lab: labName
     };
   }
 
   function openModal(questionId, mode, opts) {
     var scene = SCENE_CATALOG[questionId];
     if (!scene) return false;
+    var lab = LABS[scene.lab || scene.template];
+    if (!lab) return false;
     ensureModalDOM();
 
     activeState.questionId = questionId;
     activeState.scene = scene;
+    activeState.lab = lab;
     activeState.mode = mode === 'setup' ? 'setup' : 'outcome';
     activeState.allowModeToggle = Boolean(opts && opts.allowModeToggle);
     activeState.sequence = (opts && Array.isArray(opts.sequence)) ? opts.sequence.filter(function (id) { return !!SCENE_CATALOG[id]; }) : null;
     activeState.seqIndex = activeState.sequence ? activeState.sequence.indexOf(questionId) : -1;
-    activeState.t = 0;
+    activeState.simTime = 0;
     activeState.playing = true;
-    activeState.variantIndex = 0;
+    activeState.params = getDefaultParamsForScene(scene, lab);
     activeState.lastTs = 0;
     activeState.onClose = (opts && typeof opts.onClose === 'function') ? opts.onClose : null;
 
@@ -2020,11 +1985,13 @@
     INK: INK,
     registerUnitScenes: registerUnitScenes,
     formatPhysicsText: formatPhysicsText,
+    filterHudForTopic: filterHudForTopic,
     hasScene: hasScene,
     getSceneMeta: getSceneMeta,
     openModal: openModal,
     closeModal: closeModal,
     _catalog: SCENE_CATALOG,
-    _renderers: RENDERERS
+    _renderers: RENDERERS,
+    _labs: LABS
   };
 })(typeof window !== 'undefined' ? window : globalThis);
