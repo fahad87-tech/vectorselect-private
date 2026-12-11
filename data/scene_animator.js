@@ -189,20 +189,46 @@
   function createLabelPlacer(W, H, state) {
     var obstacles = [];
     var labelBoxes = [];
-    if (state) state._labelBoxes = labelBoxes;
+    var keyCounts = {};
+    var prevMap = null;
+    var dt = 0;
+
+    if (state) {
+      state._labelBoxes = labelBoxes;
+      if (!state._prevLabels || state._prevLabelW !== W || state._prevLabelH !== H || state._prevLabelMode !== state.mode) {
+        state._prevLabels = {};
+        state._prevLabelW = W;
+        state._prevLabelH = H;
+        state._prevLabelMode = state.mode;
+      }
+      dt = (typeof state._prevLabelT === 'number' && typeof state.simTime === 'number')
+        ? (state.simTime - state._prevLabelT)
+        : 0;
+      if (dt < 0 || dt > 0.25) {
+        state._prevLabels = {};
+        dt = 0;
+      }
+      if (typeof state.simTime === 'number') {
+        state._prevLabelT = state.simTime;
+      }
+      prevMap = state._prevLabels;
+    }
 
     function reserve(x, y, w, h) {
       obstacles.push({ x: x, y: y, w: w, h: h });
     }
 
-    function overlapArea(cand) {
+    function calcBoxOverlap(cx, cy, w, h, boxes, margin) {
+      var x0 = cx - w / 2 - margin;
+      var y0 = cy - h / 2 - margin;
+      var x1 = cx + w / 2 + margin;
+      var y1 = cy + h / 2 + margin;
       var area = 0;
-      var all = obstacles.concat(labelBoxes);
-      for (var i = 0; i < all.length; i++) {
-        var b = all[i];
-        var ox = Math.max(0, Math.min(cand.x + cand.w, b.x + b.w) - Math.max(cand.x, b.x));
-        var oy = Math.max(0, Math.min(cand.y + cand.h, b.y + b.h) - Math.max(cand.y, b.y));
-        area += ox * oy;
+      for (var i = 0; i < boxes.length; i++) {
+        var b = boxes[i];
+        var ox = Math.max(0, Math.min(x1, b.x + b.w) - Math.max(x0, b.x));
+        var oy = Math.max(0, Math.min(y1, b.y + b.h) - Math.max(y0, b.y));
+        if (ox > 0 && oy > 0) area += ox * oy;
       }
       return area;
     }
@@ -217,72 +243,138 @@
       var h = size + 6;
       var prefDx = opts.prefDx != null ? opts.prefDx : 0;
       var prefDy = opts.prefDy != null ? opts.prefDy : -14;
-      var minR = Math.max(14, Math.hypot(prefDx, prefDy));
 
-      var cands = [{ cx: ax + prefDx, cy: ay + prefDy }];
-      var angles = [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2, (3 * Math.PI) / 4, -(3 * Math.PI) / 4, Math.PI];
-      var baseAng = Math.atan2(prefDy, prefDx);
-      for (var m = 0; m < 2; m++) {
-        var rad = minR + m * 16;
-        for (var i = 0; i < angles.length; i++) {
-          var a = baseAng + angles[i];
-          cands.push({ cx: ax + Math.cos(a) * rad, cy: ay + Math.sin(a) * rad });
+      var baseKey = opts.id ? String(opts.id) : String(text || '').replace(/=\s*[+-]?\d+(?:\.\d+)?/g, '=');
+      var kIdx = keyCounts[baseKey] || 0;
+      keyCounts[baseKey] = kIdx + 1;
+      var key = baseKey + '#' + kIdx;
+
+      var minX = w / 2 + 8;
+      var maxX = Math.max(minX, W - w / 2 - 8);
+      var minY = h / 2 + 8;
+      var maxY = Math.max(minY, H - h / 2 - 8);
+
+      var tx = clamp(ax + prefDx, minX, maxX);
+      var ty = clamp(ay + prefDy, minY, maxY);
+
+      var prev = prevMap ? prevMap[key] : null;
+      var hasContinuousPrev = !!(prev && dt > 0 && dt < 0.25 && Math.hypot(ax - prev.ax, ay - prev.ay) < 60);
+
+      function resolveBoxes(startX, startY, includeObstacles, iters, springIters) {
+        var x = clamp(startX, minX, maxX);
+        var y = clamp(startY, minY, maxY);
+        var hw = w / 2;
+        var hh = h / 2;
+        for (var iter = 0; iter < iters; iter++) {
+          if (iter < springIters) {
+            x += (tx - x) * 0.14;
+            y += (ty - y) * 0.14;
+          }
+          var hitAny = false;
+          var pushX = 0;
+          var pushY = 0;
+          var passCount = includeObstacles ? 2 : 1;
+          for (var pass = 0; pass < passCount; pass++) {
+            var arr = (includeObstacles && pass === 0) ? obstacles : labelBoxes;
+            var pad = (includeObstacles && pass === 0) ? 1.5 : 2.5;
+            var pWeight = (includeObstacles && pass === 0) ? 0.7 : 1.0;
+            for (var i = 0; i < arr.length; i++) {
+              var b = arr[i];
+              var ox = Math.min(x + hw, b.x + b.w + pad) - Math.max(x - hw, b.x - pad);
+              var oy = Math.min(y + hh, b.y + b.h + pad) - Math.max(y - hh, b.y - pad);
+              if (ox > 0 && oy > 0) {
+                hitAny = true;
+                var bCx = b.x + b.w * 0.5;
+                var bCy = b.y + b.h * 0.5;
+                var dx = x - bCx;
+                var dy = y - bCy;
+                if (Math.hypot(dx, dy) < 0.05) {
+                  dx = Math.abs(prefDx) + Math.abs(prefDy) > 0.1 ? prefDx : 1;
+                  dy = Math.abs(prefDx) + Math.abs(prefDy) > 0.1 ? prefDy : -1;
+                }
+                var sx = clamp(dx / 3, -1, 1);
+                var sy = clamp(dy / 3, -1, 1);
+                var wx = 1 / (ox + 2.5);
+                var wy = 1 / (oy + 2.5);
+                var wLen = Math.hypot(wx, wy) || 1;
+                var nx = (wx / wLen) * sx;
+                var ny = (wy / wLen) * sy;
+                var nLen = Math.hypot(nx, ny) || 1;
+                var mag = Math.min(10, Math.min(ox, oy) * 0.65 + 0.8) * pWeight;
+                pushX += (nx / nLen) * mag;
+                pushY += (ny / nLen) * mag;
+              }
+            }
+          }
+          x = clamp(x + clamp(pushX, -14, 14), minX, maxX);
+          y = clamp(y + clamp(pushY, -14, 14), minY, maxY);
+          if (!hitAny && iter >= springIters) break;
         }
+        return { cx: x, cy: y };
       }
 
-      var bestCand = null;
-      var bestScore = Infinity;
-      for (var c = 0; c < cands.length; c++) {
-        var ccx = clamp(cands[c].cx, w / 2 + 8, W - w / 2 - 8);
-        var ccy = clamp(cands[c].cy, h / 2 + 8, H - h / 2 - 8);
-        var box = { x: ccx - w / 2, y: ccy - h / 2, w: w, h: h, cx: ccx, cy: ccy };
-        var lblOv = 0;
-        for (var li = 0; li < labelBoxes.length; li++) {
-          var lb = labelBoxes[li];
-          var lox = Math.max(0, Math.min(box.x + box.w, lb.x + lb.w) - Math.max(box.x, lb.x));
-          var loy = Math.max(0, Math.min(box.y + box.h, lb.y + lb.h) - Math.max(box.y, lb.y));
-          lblOv += lox * loy;
-        }
-        var obsOv = overlapArea(box) - lblOv;
-        var score = lblOv * 100 + Math.max(0, obsOv);
-        if (score < 0.5) {
-          bestCand = box;
-          bestScore = 0;
-          break;
-        }
-        if (score < bestScore) {
-          bestScore = score;
-          bestCand = box;
-        }
+      var initX = hasContinuousPrev ? clamp(ax + lerp(prev.offX, tx - ax, 0.45), minX, maxX) : tx;
+      var initY = hasContinuousPrev ? clamp(ay + lerp(prev.offY, ty - ay, 0.45), minY, maxY) : ty;
+
+      var res = resolveBoxes(initX, initY, true, 24, 10);
+      var cx = res.cx;
+      var cy = res.cy;
+
+      // Guarantee zero label-on-label overlap even in extreme corners
+      if (calcBoxOverlap(cx, cy, w, h, labelBoxes, 0.5) > 0.1) {
+        var resPure = resolveBoxes(cx, cy, false, 16, 0);
+        cx = resPure.cx;
+        cy = resPure.cy;
       }
-      // Expand wider compass sweep if all close slots collided with another label
-      if (bestScore >= 0.5) {
-        for (var ex = 2; ex <= 5 && bestScore >= 0.5; ex++) {
-          var eRad = minR + ex * 18;
-          for (var ei = 0; ei < angles.length; ei++) {
-            var ea = baseAng + angles[ei];
-            var ecx = clamp(ax + Math.cos(ea) * eRad, w / 2 + 8, W - w / 2 - 8);
-            var ecy = clamp(ay + Math.sin(ea) * eRad, h / 2 + 8, H - h / 2 - 8);
-            var ebox = { x: ecx - w / 2, y: ecy - h / 2, w: w, h: h, cx: ecx, cy: ecy };
-            var elbl = 0;
-            for (var eli = 0; eli < labelBoxes.length; eli++) {
-              var elb = labelBoxes[eli];
-              var elox = Math.max(0, Math.min(ebox.x + ebox.w, elb.x + elb.w) - Math.max(ebox.x, elb.x));
-              var eloy = Math.max(0, Math.min(ebox.y + ebox.h, elb.y + elb.h) - Math.max(ebox.y, elb.y));
-              elbl += elox * eloy;
+      if (calcBoxOverlap(cx, cy, w, h, labelBoxes, 0.5) > 0.1) {
+        var refX = hasContinuousPrev ? clamp(ax + prev.offX, minX, maxX) : tx;
+        var refY = hasContinuousPrev ? clamp(ay + prev.offY, minY, maxY) : ty;
+        var baseAng = Math.atan2(prefDy, prefDx);
+        var bestX = cx;
+        var bestY = cy;
+        var bestScore = Infinity;
+        for (var step = 1; step <= 7; step++) {
+          var rad = 10 + step * 10;
+          for (var ai = 0; ai < 24; ai++) {
+            var a = baseAng + (ai * Math.PI * 2) / 24;
+            var candX = clamp(ax + Math.cos(a) * rad, minX, maxX);
+            var candY = clamp(ay + Math.sin(a) * rad, minY, maxY);
+            var lblOv = calcBoxOverlap(candX, candY, w, h, labelBoxes, 0.5);
+            var obsOv = calcBoxOverlap(candX, candY, w, h, obstacles, 0);
+            var distRef = Math.hypot(candX - refX, candY - refY);
+            var distTgt = Math.hypot(candX - tx, candY - ty);
+            var sc = lblOv * 500 + obsOv * 2 + distRef * 0.8 + distTgt * 0.2;
+            if (sc < bestScore) {
+              bestScore = sc;
+              bestX = candX;
+              bestY = candY;
             }
-            var eobs = overlapArea(ebox) - elbl;
-            var escore = elbl * 100 + Math.max(0, eobs);
-            if (escore < bestScore) {
-              bestScore = escore;
-              bestCand = ebox;
-              if (escore < 0.5) break;
-            }
+          }
+        }
+        cx = bestX;
+        cy = bestY;
+      }
+
+      // Offset-space temporal damping for smooth gliding
+      if (hasContinuousPrev) {
+        var blend = clamp(dt * 12, 0.25, 0.72);
+        var smX = clamp(ax + lerp(prev.offX, cx - ax, blend), minX, maxX);
+        var smY = clamp(ay + lerp(prev.offY, cy - ay, blend), minY, maxY);
+        if (calcBoxOverlap(smX, smY, w, h, labelBoxes, 0.5) <= 0.1) {
+          cx = smX;
+          cy = smY;
+        } else {
+          var smRes = resolveBoxes(smX, smY, false, 12, 0);
+          if (calcBoxOverlap(smRes.cx, smRes.cy, w, h, labelBoxes, 0.5) <= 0.1) {
+            cx = smRes.cx;
+            cy = smRes.cy;
           }
         }
       }
 
-      if (opts.leader && bestCand && Math.hypot(bestCand.cx - ax, bestCand.cy - ay) > 26) {
+      var bestCand = { x: cx - w / 2, y: cy - h / 2, w: w, h: h, cx: cx, cy: cy };
+
+      if (opts.leader && Math.hypot(bestCand.cx - ax, bestCand.cy - ay) > 26) {
         ctx.save();
         ctx.strokeStyle = opts.color || INK.inkSoft;
         ctx.globalAlpha = 0.45;
@@ -305,7 +397,10 @@
         W: W,
         H: H
       });
-      labelBoxes.push({ x: bestCand.x, y: bestCand.y, w: bestCand.w, h: bestCand.h, text: formatPhysicsText(text) });
+      if (prevMap) {
+        prevMap[key] = { cx: bestCand.cx, cy: bestCand.cy, ax: ax, ay: ay, offX: bestCand.cx - ax, offY: bestCand.cy - ay };
+      }
+      labelBoxes.push({ x: bestCand.x, y: bestCand.y, w: bestCand.w, h: bestCand.h, cx: bestCand.cx, cy: bestCand.cy, ax: ax, ay: ay, key: key, text: formatPhysicsText(text) });
       return bestCand;
     }
 
@@ -2089,7 +2184,9 @@
     showVectors: true,
     params: {},
     lastTs: 0,
-    onClose: null
+    onClose: null,
+    _prevLabels: {},
+    _prevLabelT: null
   };
 
   function getDefaultParamsForScene(scene, lab) {
@@ -2154,6 +2251,8 @@
           b.textContent = formatPhysicsText(opt.l);
           b.addEventListener('click', function () {
             activeState.params[ctrl.key] = opt.v;
+            activeState._prevLabels = {};
+            activeState._prevLabelT = null;
             renderParameterControls();
             drawFrame();
           });
@@ -2194,6 +2293,8 @@
       activeState.params = getDefaultParamsForScene(activeState.scene, activeState.lab);
       activeState.simTime = 0;
       activeState.playing = false;
+      activeState._prevLabels = {};
+      activeState._prevLabelT = null;
       syncPlayButton();
       renderParameterControls();
       drawFrame();
@@ -2244,6 +2345,8 @@
       activeState.simTime += dt * (activeState.speed || 1);
       if (activeState.simTime >= MAX_SIM_TIME) {
         activeState.simTime = 0;
+        activeState._prevLabels = {};
+        activeState._prevLabelT = null;
       }
       drawFrame();
     }
@@ -2330,6 +2433,8 @@
       e.preventDefault();
       activeState.simTime = 0;
       activeState.playing = false;
+      activeState._prevLabels = {};
+      activeState._prevLabelT = null;
       syncPlayButton();
       drawFrame();
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -2409,6 +2514,8 @@
     document.getElementById('ink-anim-reset-t').addEventListener('click', function () {
       activeState.simTime = 0;
       activeState.playing = false;
+      activeState._prevLabels = {};
+      activeState._prevLabelT = null;
       syncPlayButton();
       drawFrame();
     });
@@ -2468,6 +2575,8 @@
     activeState.seqIndex = activeState.sequence ? activeState.sequence.indexOf(questionId) : -1;
     activeState.simTime = 0;
     activeState.playing = false;
+    activeState._prevLabels = {};
+    activeState._prevLabelT = null;
     activeState.params = getDefaultParamsForScene(scene, lab);
     activeState.lastTs = 0;
     activeState.onClose = (opts && typeof opts.onClose === 'function') ? opts.onClose : null;

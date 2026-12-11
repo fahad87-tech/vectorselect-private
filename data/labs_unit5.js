@@ -152,13 +152,13 @@
       ctx.arc(px, py, 4.8, 0, Math.PI * 2);
       ctx.fill();
       placer.reserve(px - 7, py - 7, 14, 14);
-      placer.place(ctx, pt.lbl, px, py, { prefDx: cosP >= 0 ? 28 : -28, prefDy: -10, color: pt.col, size: 10 });
+      placer.place(ctx, pt.lbl, px, py, { prefDx: cosP * 26, prefDy: -14 - sinP * 4, color: pt.col, size: 10 });
 
       if (state.showVectors) {
         var vLen = clamp(pt.f * omega * 7.2, 8, 28);
         var vx = -sinP * vLen;
         drawArrow(ctx, px, py, px + vx, py, pt.col, pt.vTag, {
-          head: 6, W: W, H: H, placer: placer, labelX: px + vx + (vx >= 0 ? 12 : -12), labelY: py + 12
+          head: 6, W: W, H: H, placer: placer, labelX: px + vx - sinP * 12, labelY: py + 14
         });
       }
     });

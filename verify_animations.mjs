@@ -498,6 +498,79 @@ function main() {
     }
   }
 
+  // 3. Continuous Temporal Smoothness (Anti-Flicker) Sweep across all 15 labs x subModes
+  let maxFrameJump = 0;
+  for (const [labId, lab] of Object.entries(labs)) {
+    const ctrls = lab.controls || [];
+    const pillsCtrl = ctrls.filter((c) => c.type === "pills");
+    let modeCombos = [{ ...(lab.defaults || {}) }];
+    for (const pc of pillsCtrl) {
+      const next = [];
+      for (const base of modeCombos) {
+        if (typeof pc.when === "function" && !pc.when(base)) {
+          next.push(base);
+          continue;
+        }
+        for (const opt of pc.options || []) {
+          next.push({ ...base, [pc.key]: opt.v });
+        }
+      }
+      modeCombos = next;
+    }
+
+    for (const pSet of modeCombos) {
+      const state = { mode: "outcome", simTime: 0, showVectors: true, params: pSet };
+      const mockScene = { title: labId, subtitle: "APP1 5.6", lab: labId };
+      let prevBoxes = null;
+      for (let k = 0; k <= 60; k++) {
+        const t = +(k * 0.04).toFixed(2);
+        state.simTime = t;
+        const rec = createRecordingCanvasContext(760, 350);
+        try {
+          lab.render(rec.ctx, 760, 350, mockScene, t, state);
+          totalRenders++;
+        } catch (err) {
+          failures.push(`Smoothness Lab ${labId} [sub=${pSet.subMode || "-"}, t=${t}] threw: ${err.message}`);
+          break;
+        }
+        if (rec.nonFinite.length > 0) {
+          failures.push(`Smoothness Lab ${labId} [sub=${pSet.subMode || "-"}, t=${t}] non-finite: ${rec.nonFinite.slice(0, 3).join(", ")}`);
+        }
+        const oob = rec.getOob();
+        if (oob.length > 0) {
+          failures.push(`Smoothness Lab ${labId} [sub=${pSet.subMode || "-"}, t=${t}] out-of-bounds: ${oob.join(", ")}`);
+        }
+        const curBoxes = state._labelBoxes || [];
+        const overlaps = findOverlappingLabels(curBoxes);
+        if (overlaps.length > 0) {
+          failures.push(`Smoothness Lab ${labId} [sub=${pSet.subMode || "-"}, t=${t}] label overlap: ${overlaps.slice(0, 3).join(", ")}`);
+        }
+        if (prevBoxes) {
+          const prevByKey = new Map();
+          for (const pb of prevBoxes) {
+            if (pb.key) prevByKey.set(pb.key, pb);
+          }
+          for (const b of curBoxes) {
+            if (!b.key) continue;
+            const p = prevByKey.get(b.key);
+            if (!p) continue;
+            const anchorDist = Math.hypot(b.ax - p.ax, b.ay - p.ay);
+            if (anchorDist < 35) {
+              const dOff = Math.hypot((b.cx - b.ax) - (p.cx - p.ax), (b.cy - b.ay) - (p.cy - p.ay));
+              if (dOff > maxFrameJump) maxFrameJump = dOff;
+              if (dOff > 20) {
+                failures.push(
+                  `Smoothness Lab ${labId} [sub=${pSet.subMode || "-"}, t=${t}] label "${b.text}" (${b.key}) jumped ${dOff.toFixed(1)}px (>20px)`
+                );
+              }
+            }
+          }
+        }
+        prevBoxes = curBoxes.map((b) => ({ ...b }));
+      }
+    }
+  }
+
   if (failures.length > 0) {
     console.error(`CONCEPT LAB QA FAILED (${failures.length} issues):`);
     for (const f of failures.slice(0, 60)) {
@@ -510,7 +583,7 @@ function main() {
   }
 
   console.log(
-    `CONCEPT LAB QA PASSED OK: ${Object.keys(labs).length} labs & ${catalogKeys.length} curated Unit 5 scenes verified, ${totalRenders} canvas renders checked across 760x350 & 760x290 slider extremes, 0 leaks, 0 overlaps, 0 bounds issues.`
+    `CONCEPT LAB QA PASSED OK: ${Object.keys(labs).length} labs & ${catalogKeys.length} curated Unit 5 scenes verified, ${totalRenders} canvas renders checked across 760x350 & 760x290 slider extremes, max frame-to-frame offset jump: ${maxFrameJump.toFixed(1)}px, 0 leaks, 0 overlaps, 0 bounds issues.`
   );
 }
 

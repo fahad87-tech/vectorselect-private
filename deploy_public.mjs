@@ -6,7 +6,7 @@ import JavaScriptObfuscator from "javascript-obfuscator";
 
 const PRIVATE_DIR = "D:/GitHub/VectorSelect-Private";
 const PUBLIC_DIR = "D:/GitHub/APPC-M/VectorSelect by Mr. F";
-const CACHE_TAG = "20261211_u5qc1";
+const CACHE_TAG = "20261211_u5smooth1";
 
 const OBF_OPTS = {
   compact: true,
