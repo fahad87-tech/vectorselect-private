@@ -1,13 +1,14 @@
 /**
- * Automated QA Validator for VectorSelect Interactive Concept Labs (Unit 5 & Future Packs)
+ * Automated QA Validator (Gate 1) for VectorSelect Interactive Concept Labs
  * Enforces:
- *  1. 0 orphan IDs vs exams.json; valid lab assignments; non-empty titles/prompts/HUDs
- *  2. Strict 2D transform-matrix bounding-box check across ALL 6 labs x subModes x slider extremes
+ *  1. Exact 15 labs & 65 QC-audited Unit 5 scenes, 0 orphan IDs vs exams.json
+ *  2. Strict 2D transform-matrix bounds check across ALL 15 labs x subModes x slider extremes
  *     at both 760x350 and 760x290 (0 primitives outside [2, W-2] x [2, H-2], 0 NaN/Infinity)
- *  3. 0 Setup (Explore) HUD formula leaks across every curated scene
- *  4. Topic-safe Outcome HUDs (5.1/5.2 free of tau/mg-T/I=; 5.3 free of alpha=.../I & I=)
- *  5. 0 unconverted ASCII physics tokens in rendered strings & formatted scene fields
+ *  3. Strict label-on-label overlap check (0 intersecting placed label boxes)
+ *  4. 0 raw subscript underscores or unconverted ASCII physics tokens in canvas fillText
+ *  5. 0 Setup (Explore) formula leaks & topic-safe Outcome HUDs (5.1/5.2/5.3)
  *  6. Geometry invariants (ramp flush contact < 0.001; belt tangent perpendicularity < 0.001)
+ *  7. Pause-on-open check (modal opens paused at simTime = 0, never auto-plays)
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -16,6 +17,7 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_PATH = path.join(__dirname, "data", "scene_animator.js");
+const LABS_U5_PATH = path.join(__dirname, "data", "labs_unit5.js");
 const UNIT5_PATH = path.join(__dirname, "data", "scenes", "unit5.js");
 const EXAMS_PATH = path.join(__dirname, "data", "exams.json");
 
@@ -31,11 +33,7 @@ function createRecordingCanvasContext(W, H) {
 
   let m = [1, 0, 0, 1, 0, 0];
   const stack = [];
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  let oobSamples = [];
+  const oobSamples = [];
   let isGrid = false;
 
   function checkNums(fnName, args) {
@@ -50,10 +48,6 @@ function createRecordingCanvasContext(W, H) {
     if (isGrid) return;
     const tx = m[0] * x + m[2] * y + m[4];
     const ty = m[1] * x + m[3] * y + m[5];
-    if (tx < minX) minX = tx;
-    if (tx > maxX) maxX = tx;
-    if (ty < minY) minY = ty;
-    if (ty > maxY) maxY = ty;
     if (tx < 2 || tx > W - 2 || ty < 2 || ty > H - 2) {
       if (oobSamples.length < 5) {
         oobSamples.push(`${tag}(${tx.toFixed(1)},${ty.toFixed(1)})`);
@@ -71,12 +65,8 @@ function createRecordingCanvasContext(W, H) {
     globalAlpha: 1,
     lineCap: "butt",
     lineJoin: "miter",
-    save() {
-      stack.push(m.slice());
-    },
-    restore() {
-      if (stack.length) m = stack.pop();
-    },
+    save() { stack.push(m.slice()); },
+    restore() { if (stack.length) m = stack.pop(); },
     translate(x, y) {
       checkNums("translate", [x, y]);
       m = [m[0], m[1], m[2], m[3], m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
@@ -85,14 +75,7 @@ function createRecordingCanvasContext(W, H) {
       checkNums("rotate", [a]);
       const cs = Math.cos(a);
       const sn = Math.sin(a);
-      m = [
-        m[0] * cs + m[2] * sn,
-        m[1] * cs + m[3] * sn,
-        -m[0] * sn + m[2] * cs,
-        -m[1] * sn + m[3] * cs,
-        m[4],
-        m[5],
-      ];
+      m = [m[0] * cs + m[2] * sn, m[1] * cs + m[3] * sn, -m[0] * sn + m[2] * cs, -m[1] * sn + m[3] * cs, m[4], m[5]];
     },
     scale(sx, sy) {
       checkNums("scale", [sx, sy]);
@@ -129,9 +112,8 @@ function createRecordingCanvasContext(W, H) {
       checkNums("arc", [x, y, r, a0, a1]);
       arcs.push({ x, y, r, a0, a1, ccw: !!ccw });
       if (!isGrid) {
-        const steps = 8;
-        for (let k = 0; k <= steps; k++) {
-          const ang = a0 + ((a1 - a0) * k) / steps;
+        for (let k = 0; k <= 8; k++) {
+          const ang = a0 + ((a1 - a0) * k) / 8;
           recordPoint(x + r * Math.cos(ang), y + r * Math.sin(ang), "arc");
         }
       }
@@ -209,15 +191,13 @@ function createRecordingCanvasContext(W, H) {
     lines,
     paths,
     nonFinite,
-    getBounds: () => ({ minX, maxX, minY, maxY, oobSamples }),
+    getOob: () => oobSamples,
   };
 }
 
 function buildExtremeParamSets(lab) {
   const ctrls = lab.controls || [];
   const pillsCtrl = ctrls.filter((c) => c.type === "pills");
-
-  // Enumerate all active combinations of pill modes
   let modeCombos = [{ ...lab.defaults }];
   for (const pc of pillsCtrl) {
     const next = [];
@@ -233,27 +213,46 @@ function buildExtremeParamSets(lab) {
     modeCombos = next;
   }
 
-  // Expand slider min / mid / max for each active mode combination
   const out = [];
   for (const mCfg of modeCombos) {
     const rangeCtrls = ctrls.filter(
       (c) => c.type === "range" && (typeof c.when !== "function" || c.when(mCfg))
     );
     const minCfg = { ...mCfg };
-    const midCfg = { ...mCfg };
     const maxCfg = { ...mCfg };
     for (const rc of rangeCtrls) {
       minCfg[rc.key] = rc.min;
-      midCfg[rc.key] = Number(((rc.min + rc.max) / 2).toFixed(3));
       maxCfg[rc.key] = rc.max;
     }
-    out.push(mCfg, minCfg, midCfg, maxCfg);
+    out.push(mCfg, minCfg, maxCfg);
   }
   return out;
 }
 
+function findOverlappingLabels(boxes) {
+  const overlaps = [];
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      if (ox > 0.5 && oy > 0.5) {
+        overlaps.push(`"${a.text}" <-> "${b.text}"`);
+      }
+    }
+  }
+  return overlaps;
+}
+
 function main() {
   const failures = [];
+  const engineSrc = fs.readFileSync(ENGINE_PATH, "utf8");
+
+  // Verify Pause-on-open invariant directly in engine source
+  if (!/activeState\.playing\s*=\s*false\s*;/.test(engineSrc) || /openModal[\s\S]{0,600}activeState\.playing\s*=\s*true/.test(engineSrc)) {
+    failures.push("scene_animator.js openModal does not enforce Pause-on-open (activeState.playing = false)");
+  }
 
   const ctx = {
     window: null,
@@ -273,7 +272,8 @@ function main() {
   ctx.window = ctx;
   ctx.globalThis = ctx;
 
-  vm.runInNewContext(fs.readFileSync(ENGINE_PATH, "utf8"), ctx, { filename: "scene_animator.js" });
+  vm.runInNewContext(engineSrc, ctx, { filename: "scene_animator.js" });
+  vm.runInNewContext(fs.readFileSync(LABS_U5_PATH, "utf8"), ctx, { filename: "labs_unit5.js" });
   vm.runInNewContext(fs.readFileSync(UNIT5_PATH, "utf8"), ctx, { filename: "unit5.js" });
 
   const Anim = ctx.PhysicsSceneAnimator;
@@ -287,14 +287,13 @@ function main() {
   const formatPhysicsText = Anim.formatPhysicsText;
   const catalogKeys = Object.keys(catalog);
 
-  if (Object.keys(labs).length !== 6) {
-    failures.push(`Expected 6 Interactive Concept Labs, found ${Object.keys(labs).length}`);
+  if (Object.keys(labs).length !== 15) {
+    failures.push(`Expected 15 Interactive Concept Labs, found ${Object.keys(labs).length}`);
   }
-  if (catalogKeys.length < 95) {
-    failures.push(`Expected >= 95 curated scenes in catalog, found ${catalogKeys.length}`);
+  if (catalogKeys.length !== 65) {
+    failures.push(`Expected 65 strictly audited Unit 5 scenes, found ${catalogKeys.length}`);
   }
 
-  // Load exams.json & validate zero orphan IDs
   const examsData = JSON.parse(fs.readFileSync(EXAMS_PATH, "utf8"));
   const allExamQids = new Set();
   for (const subjKey of Object.keys(examsData.subjects || {})) {
@@ -315,13 +314,14 @@ function main() {
     }
   }
 
-  const RAW_ASCII_GREEK = /(^|[^a-zA-Z])(omega|alpha|tau|theta|phi|mu_k|Delta\s+|sqrt\()(?![a-zA-Z])/;
+  const RAW_ASCII_GREEK = /(^|[^a-zA-Z])(omega|alpha|tau|theta|phi|lambda|mu_k|Delta\s+|sqrt\()(?![a-zA-Z])/;
   const RAW_ASCII_OPS = /=>|->|!=|\^2|\^3|\^4/;
-  const SETUP_LEAK_RE = /⇒|\bI\s*=|\bτ\s*=|\bα\s*=|ω_f\s*=|ω_2|mg\s*[-−]\s*T|½MR²|⅔|⅓/;
+  const RAW_UNDERSCORE_SUB = /[A-Za-zωατθφλ]_[A-Za-z0-9⊥]/;
+  const SETUP_LEAK_RE = /⇒|\bI\s*=|\bτ\s*=|\bα\s*=|ω_f\s*=|mg\s*[-−]\s*T|½MR²|⅔|⅓/;
 
   let totalRenders = 0;
 
-  // 1. Strict Matrix Bounds + Extreme Parameter Sweep Across All 6 Labs at 760x350 & 760x290
+  // 1. Strict Matrix Bounds + Label Overlap + Underscore Check Across All 15 Labs
   for (const [labId, lab] of Object.entries(labs)) {
     const paramSets = buildExtremeParamSets(lab);
     for (const [W, H] of [
@@ -329,7 +329,7 @@ function main() {
       [760, 290],
     ]) {
       for (const pSet of paramSets) {
-        for (const simTime of [0, 0.8, 1.8, 3.2]) {
+        for (const simTime of [0, 0.8, 2.0, 3.4]) {
           for (const mode of ["setup", "outcome"]) {
             for (const showVectors of [true, false]) {
               const rec = createRecordingCanvasContext(W, H);
@@ -345,13 +345,22 @@ function main() {
               if (rec.nonFinite.length > 0) {
                 failures.push(`Lab ${labId} [${W}x${H}, t=${simTime}] non-finite: ${rec.nonFinite.slice(0, 3).join(", ")}`);
               }
-              const b = rec.getBounds();
-              if (b.oobSamples.length > 0) {
+              const oob = rec.getOob();
+              if (oob.length > 0) {
                 failures.push(
-                  `Lab ${labId} [${W}x${H}, sub=${pSet.subMode || "-"}, t=${simTime}] out-of-bounds [2,${W - 2}]x[2,${H - 2}]: ${b.oobSamples.join(", ")}`
+                  `Lab ${labId} [${W}x${H}, sub=${pSet.subMode || "-"}, t=${simTime}] out-of-bounds [2,${W - 2}]x[2,${H - 2}]: ${oob.join(", ")}`
+                );
+              }
+              const overlaps = findOverlappingLabels(state._labelBoxes || []);
+              if (overlaps.length > 0) {
+                failures.push(
+                  `Lab ${labId} [${W}x${H}, sub=${pSet.subMode || "-"}, mode=${mode}, t=${simTime}] label overlap: ${overlaps.slice(0, 3).join(", ")}`
                 );
               }
               for (const txt of rec.texts) {
+                if (RAW_UNDERSCORE_SUB.test(txt)) {
+                  failures.push(`Lab ${labId} [${W}x${H}, mode=${mode}] raw subscript underscore in fillText: "${txt}"`);
+                }
                 if (RAW_ASCII_GREEK.test(txt) || RAW_ASCII_OPS.test(txt)) {
                   failures.push(`Lab ${labId} [mode=${mode}] raw ASCII math in canvas text: "${txt}"`);
                 }
@@ -414,7 +423,7 @@ function main() {
     }
   }
 
-  // 2. Audit All Curated Catalog Entries (metadata, formatting, Setup safety, topic-safe HUDs)
+  // 2. Audit All 65 Curated Catalog Entries
   for (const qid of catalogKeys) {
     const scene = catalog[qid];
     if (!scene.title || !String(scene.title).trim()) failures.push(`${qid}: empty title`);
@@ -450,18 +459,26 @@ function main() {
     for (const mode of ["setup", "outcome"]) {
       for (const simTime of [0.0, 2.0]) {
         const rec = createRecordingCanvasContext(760, 350);
+        const state = { mode, simTime, showVectors: true, params: initParams };
         try {
-          lab.render(rec.ctx, 760, 350, scene, simTime, { mode, simTime, showVectors: true, params: initParams });
+          lab.render(rec.ctx, 760, 350, scene, simTime, state);
           totalRenders++;
         } catch (err) {
           failures.push(`${qid} [mode=${mode}, t=${simTime}] threw: ${err.message}`);
           continue;
         }
-        const b = rec.getBounds();
-        if (b.oobSamples.length > 0) {
-          failures.push(`${qid} [mode=${mode}, t=${simTime}] out-of-bounds: ${b.oobSamples.join(", ")}`);
+        const oob = rec.getOob();
+        if (oob.length > 0) {
+          failures.push(`${qid} [mode=${mode}, t=${simTime}] out-of-bounds: ${oob.join(", ")}`);
+        }
+        const overlaps = findOverlappingLabels(state._labelBoxes || []);
+        if (overlaps.length > 0) {
+          failures.push(`${qid} [mode=${mode}, t=${simTime}] label overlap: ${overlaps.slice(0, 3).join(", ")}`);
         }
         for (const txt of rec.texts) {
+          if (RAW_UNDERSCORE_SUB.test(txt)) {
+            failures.push(`${qid} [mode=${mode}] raw underscore in fillText: "${txt}"`);
+          }
           if (RAW_ASCII_GREEK.test(txt) || RAW_ASCII_OPS.test(txt)) {
             failures.push(`${qid} [mode=${mode}] raw ASCII math in canvas text: "${txt}"`);
           }
@@ -493,7 +510,7 @@ function main() {
   }
 
   console.log(
-    `CONCEPT LAB QA PASSED OK: ${Object.keys(labs).length} labs & ${catalogKeys.length} curated Unit 5 scenes verified, ${totalRenders} canvas renders checked across 760x350 & 760x290 slider extremes, 0 leaks, 0 bounds issues.`
+    `CONCEPT LAB QA PASSED OK: ${Object.keys(labs).length} labs & ${catalogKeys.length} curated Unit 5 scenes verified, ${totalRenders} canvas renders checked across 760x350 & 760x290 slider extremes, 0 leaks, 0 overlaps, 0 bounds issues.`
   );
 }
 

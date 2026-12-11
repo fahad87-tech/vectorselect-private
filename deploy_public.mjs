@@ -6,7 +6,7 @@ import JavaScriptObfuscator from "javascript-obfuscator";
 
 const PRIVATE_DIR = "D:/GitHub/VectorSelect-Private";
 const PUBLIC_DIR = "D:/GitHub/APPC-M/VectorSelect by Mr. F";
-const CACHE_TAG = "20261210_u5lab1";
+const CACHE_TAG = "20261211_u5qc1";
 
 const OBF_OPTS = {
   compact: true,
@@ -63,6 +63,7 @@ const OBFUSCATE_JS_FILES = [
   "data/frq_fbd_canvas.js",
   "data/frq_graph_canvas.js",
   "data/scene_animator.js",
+  "data/labs_unit5.js",
   "data/scenes/unit5.js",
 ];
 
@@ -237,8 +238,9 @@ function main() {
   // Run full animation QA validator against source scenes
   execFileSync(process.execPath, [path.join(PRIVATE_DIR, "verify_animations.mjs")], { stdio: "inherit" });
 
-  // Smoke-test obfuscated animator + unit5 pack in a fresh VM sandbox
+  // Smoke-test obfuscated animator + unit5 labs + unit5 pack in a fresh VM sandbox
   const obfAnimCode = fs.readFileSync(path.join(PUBLIC_DIR, "data/scene_animator.js"), "utf8");
+  const obfLabsU5Code = fs.readFileSync(path.join(PUBLIC_DIR, "data/labs_unit5.js"), "utf8");
   const obfUnit5Code = fs.readFileSync(path.join(PUBLIC_DIR, "data/scenes/unit5.js"), "utf8");
   const animCtx = {
     window: null,
@@ -258,25 +260,27 @@ function main() {
   animCtx.window = animCtx;
   animCtx.globalThis = animCtx;
   vm.runInNewContext(obfAnimCode, animCtx, { filename: "public/data/scene_animator.js" });
+  vm.runInNewContext(obfLabsU5Code, animCtx, { filename: "public/data/labs_unit5.js" });
   vm.runInNewContext(obfUnit5Code, animCtx, { filename: "public/data/scenes/unit5.js" });
   const obfAnim = animCtx.PhysicsSceneAnimator;
   const obfCatCount = obfAnim ? Object.keys(obfAnim._catalog || {}).length : 0;
   const obfLabCount = obfAnim ? Object.keys(obfAnim._labs || {}).length : 0;
-  if (!obfAnim || obfCatCount < 95 || obfLabCount !== 6) {
+  if (!obfAnim || obfCatCount !== 65 || obfLabCount !== 15) {
     throw new Error(`Verification failed: obfuscated PhysicsSceneAnimator invalid (catalog=${obfCatCount}, labs=${obfLabCount})`);
   }
   const fmtTest = obfAnim.formatPhysicsText("1/2 M R^2 => omega");
   if (fmtTest !== "½ M R² ⇒ ω") {
     throw new Error(`Verification failed: obfuscated formatPhysicsText returned '${fmtTest}'`);
   }
-  const sampleScene = obfAnim._catalog.app1_unit5_5_1_q1;
-  const sampleLab = obfAnim._labs[sampleScene.lab];
   const noopCtx = new Proxy(
     { save() {}, restore() {}, measureText: (t) => ({ width: String(t || "").length * 7 }), createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }) },
     { get(target, prop) { return prop in target ? target[prop] : () => {}; }, set() { return true; } }
   );
-  sampleLab.render(noopCtx, 760, 350, sampleScene, 0.5, { mode: "outcome", simTime: 0.5, showVectors: true, params: sampleLab.defaults });
-  console.log(`  Obfuscated Concept Labs VM smoke-test passed (${obfLabCount} labs, ${obfCatCount} scenes + formatter + render)`);
+  const coreScene = obfAnim._catalog.app1_unit5_5_1_q6;
+  const coneScene = obfAnim._catalog.app1_unit5_5_1_q4;
+  obfAnim._labs[coreScene.lab].render(noopCtx, 760, 350, coreScene, 0.5, { mode: "outcome", simTime: 0.5, showVectors: true, params: obfAnim._labs[coreScene.lab].defaults });
+  obfAnim._labs[coneScene.lab].render(noopCtx, 760, 350, coneScene, 0.5, { mode: "outcome", simTime: 0.5, showVectors: true, params: obfAnim._labs[coneScene.lab].defaults });
+  console.log(`  Obfuscated Concept Labs VM smoke-test passed (${obfLabCount} labs, ${obfCatCount} scenes + formatter + core/cone render)`);
 
   console.log("PUBLIC BUILD VERIFIED OK");
 }
